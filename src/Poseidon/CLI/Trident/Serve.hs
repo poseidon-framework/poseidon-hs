@@ -26,7 +26,8 @@ import           Poseidon.Core.ServerStylesheet
 import           Poseidon.Core.ServerZipStream  (collectPackageZipFiles,
                                                  sendPackageArchive)
 import           Poseidon.Core.Utils            (LogA, PoseidonIO, envLogAction,
-                                                 logDebug, logInfo, logWithEnv)
+                                                 logDebug, logInfo, logWithEnv,
+                                                 readUtf8TextSafe, testLog)
 
 import           Control.Concurrent.MVar        (MVar, newEmptyMVar, putMVar)
 import           Control.Monad                  (forM)
@@ -50,6 +51,7 @@ import           Network.Wai.Handler.WarpTLS    (runTLS, tlsSettings,
                                                  tlsSettingsChain)
 import           Network.Wai.Middleware.Cors    (simpleCors)
 import           Poseidon.Core.BibFile          (renderBibEntry)
+import           System.FilePath                ((</>))
 import           Text.ParserCombinators.ReadP   (readP_to_S)
 import           Web.Scotty                     (ActionM, ScottyM, captureParam,
                                                  get, json, middleware,
@@ -322,11 +324,18 @@ runServer (ServeOptions archBaseDirs port ignoreChecksums certFiles) serverReady
             allPacs     <- getArchiveContentByName archiveName archiveStore
             allVersions <- prepPacVersions pacName allPacs
             oneVersion  <- prepPacVersion pacVersionWL allVersions
+            maybeREADME <- case posPacReadmeFile oneVersion of
+                Nothing -> pure Nothing
+                Just fn -> liftIO . testLog . readUtf8TextSafe $ posPacBaseDir oneVersion </> fn
+            maybeCHANGELOG <- case posPacChangelogFile oneVersion of
+                Nothing -> pure Nothing
+                Just fn -> liftIO . testLog . readUtf8TextSafe $ posPacBaseDir oneVersion </> fn
             let plotSamples = prepPlotSamples archiveName oneVersion
                 bib = intercalate "\n" $ map renderBibEntry $ posPacBib oneVersion
                 pacVersion = getPacVersion oneVersion
             samples <- prepSamples oneVersion
-            packageVersionPage archiveName pacName pacVersion plotSamples bib oneVersion allVersions samples
+            packageVersionPage archiveName pacName pacVersion plotSamples bib
+                               maybeREADME maybeCHANGELOG oneVersion allVersions samples
         -- per sample pages
         get "/explorer/:archive_name/:package_name/:package_version/:sample" $ do
             logRequest logA

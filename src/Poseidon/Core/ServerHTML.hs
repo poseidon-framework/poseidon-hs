@@ -262,13 +262,13 @@ archivePage archiveName maybeArchiveSpecURL excludeFromMap plotSamples pacs = do
 packageVersionPage ::
      String -> String -> Maybe Version
   -> [PlotSample]
-  -> String
+  -> String -> Maybe T.Text -> Maybe T.Text
   -> PoseidonPackage -> [PoseidonPackage] -> [JannoRow]
   -> S.ActionM ()
 packageVersionPage
   archiveName pacName pacVersion
   plotSamples
-  bib
+  bib maybeREADME maybeCHANGELOG
   oneVersion allVersions samples = do
   req <- S.request
   queryParams <- S.queryParams
@@ -317,6 +317,18 @@ packageVersionPage
       H.details $ do
         H.summary "Bibliography (in bibtex format)"
         H.textarea ! A.rows "15" $ H.toMarkup bib
+      case maybeREADME of
+          Nothing -> mempty
+          Just t -> do
+              H.details $ do
+                H.summary "README"
+                H.textarea ! A.rows "15" $ H.toMarkup t
+      case maybeCHANGELOG of
+          Nothing -> mempty
+          Just t -> do
+              H.details $ do
+                H.summary "CHANGELOG"
+                H.textarea ! A.rows "15" $ H.toMarkup t
     -- download button
     H.div ! A.style "float: right; text-align: right;" $ do
       case pacVersion of
