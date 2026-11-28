@@ -24,7 +24,8 @@ function loadScript(src, integrity) {
     }
     const script = document.createElement("script");
     script.src = src;
-    script.defer = true;
+    // `async=false` keeps downloads parallel but forces execution in insertion order
+    script.async = false;
     if (integrity) script.integrity = integrity;
     script.crossOrigin = "";
     script.onload = resolve;
@@ -58,18 +59,19 @@ async function loadPlotLibraries() {
   }
   if (timelinePresent) {
     neededScripts.push(
-      ["https://cdn.jsdelivr.net/npm/vega@6.2.0",
+      ["https://cdn.jsdelivr.net/npm/vega@6.2.0/build/vega.min.js",
         "sha256-6mpZNjgdBvkSRmNU4raiDrZsTUHxyp3/HgI23+5u45I="],
-      ["https://cdn.jsdelivr.net/npm/vega-lite@6.4.3",
+      ["https://cdn.jsdelivr.net/npm/vega-lite@6.4.3/build/vega-lite.min.js",
         "sha256-NamCHfg4glsFpqc+lBS1h0ehsYMhWDhY7ZA8Zjk6XH4="],
-      ["https://cdn.jsdelivr.net/npm/vega-embed@7.1.0",
+      ["https://cdn.jsdelivr.net/npm/vega-embed@7.1.0/build/vega-embed.min.js",
         "sha256-w2JUJwIZ7uWPubHZVN7K2VT7B7/Jq3gMXUQBvURc1Qw="]
     );
   }
 
   // CSS first so the plots render correctly while their scripts initialize
   await Promise.all(neededCss.map(([href, integrity]) => loadCss(href, integrity)));
-  // then all needed scripts in parallel (instead of one-after-the-other)
+  // then all needed scripts - downloaded in parallel, but executed in the
+  // insertion order (i.e. dependency order) via `script.async = false`
   await Promise.all(neededScripts.map(([src, integrity]) => loadScript(src, integrity)));
 }
 
@@ -258,9 +260,32 @@ async function initialisePlots() {
           return div;
       };
       legend.addTo(mymap);
-      // markers
+      // MarkerCluster's default circle is only 30px wide, so a count with 5+
+      // digits wraps onto a second line. Enlarge it slightly so the sample
+      // count always fits on one line.
+      var clusterStyles = document.createElement('style');
+      clusterStyles.textContent =
+          '.marker-cluster { border-radius: 25px; }' +
+          '.marker-cluster div { width: 40px; height: 40px; border-radius: 20px; }' +
+          '.marker-cluster span { line-height: 40px; }';
+      document.head.appendChild(clusterStyles);
+
+      function makeClusterIcon(cluster) {
+          var childCount = cluster.getChildCount();
+          var c = ' marker-cluster-';
+          if (childCount < 10) { c += 'small'; }
+          else if (childCount < 100) { c += 'medium'; }
+          else { c += 'large'; }
+          return L.divIcon({
+              html: '<div><span>' + childCount + '</span></div>',
+              className: 'marker-cluster' + c,
+              iconSize: [50, 50]
+          });
+      }
+
       var markers = L.markerClusterGroup({
           chunkedLoading: true,
+          iconCreateFunction: makeClusterIcon,
       });
       for (var i = 0; i<mapMarkers.length; i++) {
           const s = mapMarkers[i];
