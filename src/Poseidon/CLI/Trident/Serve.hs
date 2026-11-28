@@ -22,7 +22,8 @@ import           Poseidon.Core.ServerClient     (AddColSpec (..),
                                                  ApiReturnData (..),
                                                  ServerApiReturnType (..))
 import           Poseidon.Core.ServerHTML
-import           Poseidon.Core.ServerStylesheet (htmlApiPlotsBS,
+import           Poseidon.Core.ServerStylesheet (faviconSVGBS,
+                                                  htmlApiPlotsBS,
                                                   htmlApiTableBS, picocssBS,
                                                   simpleDatatablesCSSBS,
                                                   simpleDatatablesJSBS)
@@ -272,6 +273,14 @@ runServer (ServeOptions archBaseDirs port ignoreChecksums certFiles) serverReady
             stream (sendPackageArchive zipFiles)
 
         -- html API
+
+        -- favicon
+        get "/favicon.svg" $ do
+            setHeader "Content-Type" "image/svg+xml; charset=utf-8"
+            setHeader "Cache-Control" "public, max-age=86400"
+            raw faviconSVGBS
+        -- some browsers and tools probe the classic /favicon.ico location directly
+        get "/favicon.ico" $ redirect "/favicon.svg"
 
         -- css stylesheet
         get "/pico.css" $ do

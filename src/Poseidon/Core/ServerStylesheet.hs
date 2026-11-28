@@ -10,6 +10,9 @@ import qualified Data.Text.Encoding   as TE
 picocssBS :: BL.ByteString
 picocssBS = BL.fromStrict $(FE.embedFile "data/pico.classless.blue.min.css")
 
+faviconSVGBS :: BL.ByteString
+faviconSVGBS = BL.fromStrict $(FE.embedFile "data/favicon.svg")
+
 simpleDatatablesJSBS :: BL.ByteString
 simpleDatatablesJSBS = BL.fromStrict $(FE.embedFile "data/simple-datatables.min.js")
 

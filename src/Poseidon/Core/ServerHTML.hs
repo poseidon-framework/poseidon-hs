@@ -89,6 +89,8 @@ explorerPage urlPath extraHead content = do
 header :: H.Html -> H.Markup
 header extraHead = H.head $ do
     H.meta ! A.charset "utf-8"
+    -- favicon
+    H.link ! A.rel "icon" ! A.type_ "image/svg+xml" ! A.href "/favicon.svg"
     -- load classless pico CSS
     H.link ! A.rel "stylesheet" ! A.type_ "text/css" ! A.href "/pico.css"
     H.style ! A.type_ "text/css" $ H.preEscapedToHtml cssText

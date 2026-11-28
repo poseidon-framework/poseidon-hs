@@ -11,6 +11,8 @@
 - htmlapi-table.js + htmlapi-plots.js: JavaScript for the html API
   (see e.g. server.poseidon-adna.org)
 - htmlapi.css: shared CSS for the html API pages
+- favicon.svg: small favicon served at `/favicon.svg` (the classic
+  `/favicon.ico` is redirected there)
 
 ## Licenses
 
