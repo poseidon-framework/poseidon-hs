@@ -92,15 +92,11 @@ header extraHead = H.head $ do
     -- load classless pico CSS
     H.link ! A.rel "stylesheet" ! A.type_ "text/css" ! A.href "/pico.css"
     H.style ! A.type_ "text/css" $ H.preEscapedToHtml cssText
-    -- DataTables
+    -- DataTables (served locally, so the pages do not depend on a CDN)
     H.link ! A.rel "stylesheet"
            ! A.type_ "text/css"
-           ! A.href "https://cdn.jsdelivr.net/npm/simple-datatables@10.0/dist/style.css"
-           ! H.customAttribute "integrity" "sha256-8URSbDdnZAN5R2+1U5VKQ+xD8I1krfrjf1ChUjbguEk="
-           ! H.customAttribute "crossorigin" ""
-    H.script ! A.src "https://cdn.jsdelivr.net/npm/simple-datatables@10.0"
-             ! H.customAttribute "integrity" "sha256-x6Cva2xkJFDOJblsizzuGX3Y+ucjav8yEx3sRFmgDYk="
-             ! H.customAttribute "crossorigin" ""
+           ! A.href "/simple-datatables.min.css"
+    H.script ! A.src "/simple-datatables.min.js"
              ! H.customAttribute "defer" ""
              $ ""
     -- custom javascript to trigger DataTables

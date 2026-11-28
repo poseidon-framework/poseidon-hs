@@ -22,7 +22,10 @@ import           Poseidon.Core.ServerClient     (AddColSpec (..),
                                                  ApiReturnData (..),
                                                  ServerApiReturnType (..))
 import           Poseidon.Core.ServerHTML
-import           Poseidon.Core.ServerStylesheet
+import           Poseidon.Core.ServerStylesheet (htmlApiPlotsBS,
+                                                  htmlApiTableBS, picocssBS,
+                                                  simpleDatatablesCSSBS,
+                                                  simpleDatatablesJSBS)
 import           Poseidon.Core.ServerZipStream  (collectPackageZipFiles,
                                                  sendPackageArchive)
 import           Poseidon.Core.Utils            (LogA, PoseidonIO, envLogAction,
@@ -273,7 +276,16 @@ runServer (ServeOptions archBaseDirs port ignoreChecksums certFiles) serverReady
         -- css stylesheet
         get "/pico.css" $ do
             setHeader "Content-Type" "text/css; charset=utf-8"
+            setHeader "Cache-Control" "public, max-age=86400"
             raw picocssBS
+        get "/simple-datatables.min.js" $ do
+            setHeader "Content-Type" "text/javascript; charset=utf-8"
+            setHeader "Cache-Control" "public, max-age=86400"
+            raw simpleDatatablesJSBS
+        get "/simple-datatables.min.css" $ do
+            setHeader "Content-Type" "text/css; charset=utf-8"
+            setHeader "Cache-Control" "public, max-age=86400"
+            raw simpleDatatablesCSSBS
         get "/htmlapi-table.js" $ do
             setHeader "Content-Type" "text/javascript; charset=utf-8"
             setHeader "Cache-Control" "public, max-age=86400"

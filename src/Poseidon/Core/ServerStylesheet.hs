@@ -10,6 +10,12 @@ import qualified Data.Text.Encoding   as TE
 picocssBS :: BL.ByteString
 picocssBS = BL.fromStrict $(FE.embedFile "data/pico.classless.blue.min.css")
 
+simpleDatatablesJSBS :: BL.ByteString
+simpleDatatablesJSBS = BL.fromStrict $(FE.embedFile "data/simple-datatables.min.js")
+
+simpleDatatablesCSSBS :: BL.ByteString
+simpleDatatablesCSSBS = BL.fromStrict $(FE.embedFile "data/simple-datatables.min.css")
+
 htmlApiTableBS :: BL.ByteString
 htmlApiTableBS = BL.fromStrict $(FE.embedFile "data/htmlapi-table.js")
 
