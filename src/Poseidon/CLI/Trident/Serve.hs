@@ -22,11 +22,10 @@ import           Poseidon.Core.ServerClient     (AddColSpec (..),
                                                  ApiReturnData (..),
                                                  ServerApiReturnType (..))
 import           Poseidon.Core.ServerHTML
-import           Poseidon.Core.ServerStylesheet (faviconSVGBS,
-                                                  htmlApiPlotsBS,
-                                                  htmlApiTableBS, picocssBS,
-                                                  simpleDatatablesCSSBS,
-                                                  simpleDatatablesJSBS)
+import           Poseidon.Core.ServerStylesheet (faviconSVGBS, htmlApiPlotsBS,
+                                                 htmlApiTableBS, picocssBS,
+                                                 simpleDatatablesCSSBS,
+                                                 simpleDatatablesJSBS)
 import           Poseidon.Core.ServerZipStream  (collectPackageZipFiles,
                                                  sendPackageArchive)
 import           Poseidon.Core.Utils            (LogA, PoseidonIO, envLogAction,
