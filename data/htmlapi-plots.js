@@ -34,40 +34,43 @@ function loadScript(src, integrity) {
 }
 
 async function loadPlotLibraries() {
-  await Promise.all([
-    loadCss(
-      "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css",
-      "sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
-    ),
-    loadCss(
-      "https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css",
-      "sha256-YU3qCpj/P06tdPBJGPax0bm6Q1wltfwjsho5TR4+TYc="
-    ),
-    loadCss(
-      "https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css",
-      "sha256-YSWCMtmNZNwqex4CEw1nQhvFub2lmU7vcCKP+XVwwXA="
-    )
-  ]);
-  await loadScript(
-    "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js",
-    "sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
-  );
-  await loadScript(
-    "https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js",
-    "sha256-Hk4dIpcqOSb0hZjgyvFOP+cEmDXUKKNE/tT542ZbNQg="
-  );
-  await loadScript(
-    "https://cdn.jsdelivr.net/npm/vega@6.2.0",
-    "sha256-6mpZNjgdBvkSRmNU4raiDrZsTUHxyp3/HgI23+5u45I="
-  );
-  await loadScript(
-    "https://cdn.jsdelivr.net/npm/vega-lite@6.4.3",
-    "sha256-NamCHfg4glsFpqc+lBS1h0ehsYMhWDhY7ZA8Zjk6XH4="
-  );
-  await loadScript(
-    "https://cdn.jsdelivr.net/npm/vega-embed@7.1.0",
-    "sha256-w2JUJwIZ7uWPubHZVN7K2VT7B7/Jq3gMXUQBvURc1Qw="
-  );
+  const timelinePresent = !!(document.getElementById("timelineid"));
+  const mapPresent = !!(document.getElementById("mapid"));
+
+  // only fetch the libraries that are actually needed on this page
+  const neededCss = [];
+  const neededScripts = [];
+  if (mapPresent) {
+    neededCss.push(
+      ["https://unpkg.com/leaflet@1.9.4/dist/leaflet.css",
+        "sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="],
+      ["https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css",
+        "sha256-YU3qCpj/P06tdPBJGPax0bm6Q1wltfwjsho5TR4+TYc="],
+      ["https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css",
+        "sha256-YSWCMtmNZNwqex4CEw1nQhvFub2lmU7vcCKP+XVwwXA="]
+    );
+    neededScripts.push(
+      ["https://unpkg.com/leaflet@1.9.4/dist/leaflet.js",
+        "sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="],
+      ["https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js",
+        "sha256-Hk4dIpcqOSb0hZjgyvFOP+cEmDXUKKNE/tT542ZbNQg="]
+    );
+  }
+  if (timelinePresent) {
+    neededScripts.push(
+      ["https://cdn.jsdelivr.net/npm/vega@6.2.0",
+        "sha256-6mpZNjgdBvkSRmNU4raiDrZsTUHxyp3/HgI23+5u45I="],
+      ["https://cdn.jsdelivr.net/npm/vega-lite@6.4.3",
+        "sha256-NamCHfg4glsFpqc+lBS1h0ehsYMhWDhY7ZA8Zjk6XH4="],
+      ["https://cdn.jsdelivr.net/npm/vega-embed@7.1.0",
+        "sha256-w2JUJwIZ7uWPubHZVN7K2VT7B7/Jq3gMXUQBvURc1Qw="]
+    );
+  }
+
+  // CSS first so the plots render correctly while their scripts initialize
+  await Promise.all(neededCss.map(([href, integrity]) => loadCss(href, integrity)));
+  // then all needed scripts in parallel (instead of one-after-the-other)
+  await Promise.all(neededScripts.map(([src, integrity]) => loadScript(src, integrity)));
 }
 
 
