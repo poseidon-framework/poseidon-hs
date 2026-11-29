@@ -27,7 +27,7 @@ import           Poseidon.Core.ColumnTypesUtils
 import           Poseidon.Core.PoseidonVersion
 import           Poseidon.Core.Utils
 
-import           Control.Exception                    (throwIO)
+import           Control.Exception                    (evaluate, throwIO)
 import           Control.Monad                        (unless, when)
 import qualified Control.Monad                        as OP
 import qualified Control.Monad.Except                 as E
@@ -504,13 +504,92 @@ readJannoFileRow pv mandatoryCols jannoPath (lineNumber, row) = do
              -- return result
             case errOrJannoRow of
                 Left e  -> return $ Left $ PoseidonFileRowException jannoPath renderLocation e
-                Right r -> return $ Right r
+                Right r -> do
+                    -- force all record fields so the per-row cassava NamedRecord machinery is released
+                    liftIO $ evaluate (forceJannoRow r)
+                    return $ Right r
             where
                 renderWarning :: String -> String
                 renderWarning e = "Cross-column anomaly in " ++ jannoPath ++ " " ++
                                   "in line " ++ renderLocation ++ ": " ++ e
                 renderLocation :: String
                 renderLocation =  show lineNumber ++ " (Poseidon_ID: " ++ show (jPoseidonID jannoRow) ++ ")"
+
+-- | Force a parsed 'JannoRow' to evaluated form.
+--
+-- The cassava 'Csv.NamedRecord' parser used in 'readJannoFileRow' builds a
+-- 'JannoRow' whose fields are lazy thunks that each capture the whole per-row
+-- 'Csv.NamedRecord' (header keys, raw cell 'ByteString's and hash map nodes).
+-- As long as any of these fields stays unevaluated, the per-row NamedRecord
+-- machinery stays in memory (~10 KB per row for wide files), which dominates
+-- the memory footprint when many rows are kept alive (e.g. in the poseidon
+-- server). Evaluating every field here allows the NamedRecord to be garbage
+-- collected right after reading.
+forceJannoRow :: JannoRow -> ()
+forceJannoRow x = x `seq`
+    jPoseidonID x `seq`
+    jGeneticSex x `seq`
+    forceAllElems (getListColumn (jGroupName x)) `seq`
+    forceEvalMaybe (jIndividualID x) `seq`
+    forceEvalMaybe (jSpecies x) `seq`
+    forceEvalMaybeList (jAlternativeIDs x) `seq`
+    forceEvalMaybeList (jAlternativeIDsContext x) `seq`
+    forceEvalMaybeList (jRelationTo x) `seq`
+    forceEvalMaybeList (jRelationDegree x) `seq`
+    forceEvalMaybeList (jRelationType x) `seq`
+    forceEvalMaybeList (jCollectionID x) `seq`
+    forceEvalMaybeList (jCustodianInstitution x) `seq`
+    forceEvalMaybeList (jCulturalEra x) `seq`
+    forceEvalMaybeList (jCulturalEraURL x) `seq`
+    forceEvalMaybeList (jArchaeologicalCulture x) `seq`
+    forceEvalMaybeList (jArchaeologicalCultureURL x) `seq`
+    forceEvalMaybe (jCountry x) `seq`
+    forceEvalMaybe (jCountryISO x) `seq`
+    forceEvalMaybe (jLocation x) `seq`
+    forceEvalMaybe (jSite x) `seq`
+    forceEvalMaybe (jLatitude x) `seq`
+    forceEvalMaybe (jLongitude x) `seq`
+    forceEvalMaybe (jDateType x) `seq`
+    forceEvalMaybeList (jDateC14Labnr x) `seq`
+    forceEvalMaybeList (jDateC14UncalBP x) `seq`
+    forceEvalMaybeList (jDateC14UncalBPErr x) `seq`
+    forceEvalMaybe (jDateBCADStart x) `seq`
+    forceEvalMaybe (jDateBCADMedian x) `seq`
+    forceEvalMaybe (jDateBCADStop x) `seq`
+    forceEvalMaybeList (jChromosomalAnomalies x) `seq`
+    forceEvalMaybe (jMTHaplogroup x) `seq`
+    forceEvalMaybe (jYHaplogroup x) `seq`
+    forceEvalMaybeList (jSourceMaterial x) `seq`
+    forceEvalMaybe (jNrLibraries x) `seq`
+    forceEvalMaybeList (jLibraryNames x) `seq`
+    forceEvalMaybeList (jCaptureType x) `seq`
+    forceEvalMaybe (jUDG x) `seq`
+    forceEvalMaybe (jLibraryBuilt x) `seq`
+    forceEvalMaybe (jGenotypePloidy x) `seq`
+    forceEvalMaybe (jDataPreparationPipelineURL x) `seq`
+    forceEvalMaybe (jEndogenous x) `seq`
+    forceEvalMaybe (jNrSNPs x) `seq`
+    forceEvalMaybe (jCoverageOnTargets x) `seq`
+    forceEvalMaybeList (jDamage x) `seq`
+    forceEvalMaybeList (jContamination x) `seq`
+    forceEvalMaybeList (jContaminationErr x) `seq`
+    forceEvalMaybeList (jContaminationMeas x) `seq`
+    forceEvalMaybeList (jGeneticSourceAccessionIDs x) `seq`
+    forceEvalMaybe (jPrimaryContact x) `seq`
+    forceEvalMaybeList (jPublication x) `seq`
+    forceEvalMaybe (jComments x) `seq`
+    forceEvalMaybeList (jKeywords x) `seq`
+    jAdditionalColumns x `seq`
+    ()
+  where
+    forceEvalMaybe :: Maybe a -> ()
+    forceEvalMaybe Nothing   = ()
+    forceEvalMaybe (Just v)  = v `seq` ()
+    forceEvalMaybeList :: Maybe (ListColumn a) -> ()
+    forceEvalMaybeList Nothing              = ()
+    forceEvalMaybeList (Just (ListColumn l)) = forceAllElems l
+    forceAllElems :: [a] -> ()
+    forceAllElems = foldr (\v vs -> v `seq` vs) ()
 
 -- Global .janno consistency checks
 
