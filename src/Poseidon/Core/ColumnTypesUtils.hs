@@ -21,6 +21,7 @@ import qualified Data.List                     as L
 import qualified Data.Text                     as T
 import qualified Data.Text.Encoding            as T
 import           Data.Typeable                 (Typeable)
+import qualified Data.Vector                   as V
 import           Generics.SOP                  (All, Generic (Code, from),
                                                 HCollapse (hcollapse), I (..),
                                                 K (K), Proxy (..), hcmap, unSOP,
@@ -114,11 +115,36 @@ allEqual :: Eq a => [a] -> Bool
 allEqual [] = True
 allEqual x  = Prelude.length (L.nub x) == 1
 
--- | A datatype to collect additional, unpecified .csv/.tsv file columns (a hashmap in cassava/Data.Csv)
-newtype CsvNamedRecord = CsvNamedRecord Csv.NamedRecord deriving (Show, Eq, G.Generic)
+-- | A datatype to collect additional, unpecified .csv/.tsv file columns.
+-- To keep per-row memory low, the column names (schema) are stored once and
+-- shared by all rows of a file, and each row only stores its cell values
+-- aligned to the schema. 'getCsvNR' materializes the original cassava
+-- 'Csv.NamedRecord' HashMap on demand (e.g. when writing).
+data CsvNamedRecord = CsvNamedRecord
+    { cnrSchema :: !(V.Vector Bchs.ByteString) -- ^ sorted, unique; shared across rows of one file
+    , cnrValues :: !(V.Vector Bchs.ByteString) -- ^ cell values aligned to 'cnrSchema'
+    } deriving (Show, Eq, G.Generic)
 
 getCsvNR :: CsvNamedRecord -> Csv.NamedRecord
-getCsvNR (CsvNamedRecord x) = x
+getCsvNR (CsvNamedRecord schema vals) =
+    HM.fromList $ Prelude.zip (V.toList schema) (V.toList vals)
+
+-- | Build from a 'Csv.NamedRecord', reusing a file-level schema.
+compactWithSchema :: V.Vector Bchs.ByteString -> Csv.NamedRecord -> CsvNamedRecord
+compactWithSchema schema m =
+    CsvNamedRecord schema $ V.map (\n -> case HM.lookup n m of
+                                           Just v  -> v
+                                           Nothing -> Bchs.empty) schema
+
+-- | Build standalone, deriving the schema from the map's own keys.
+mkCsvNamedRecord :: Csv.NamedRecord -> CsvNamedRecord
+mkCsvNamedRecord m =
+    let schema = V.fromList (L.sort (HM.keys m))
+    in  CsvNamedRecord schema $ V.fromList (Prelude.map (m HM.!) (V.toList schema))
+
+-- | Force every cell value (values cells built lazily pin the source map).
+forceCsvNR :: CsvNamedRecord -> ()
+forceCsvNR (CsvNamedRecord _ vals) = V.foldr' (\v a -> v `seq` a) () vals
 
 -- helper functions for .csv/.tsv reading
 checkMandatory :: Csv.NamedRecord -> Bchs.ByteString -> Csv.Parser ()

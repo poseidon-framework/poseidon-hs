@@ -6,9 +6,9 @@ import           Poseidon.Core.BibFile          (BibEntry (..), BibTeX,
                                                  writeBibTeXFile)
 import           Poseidon.Core.ColumnTypesJanno (JannoNrSNPs (..),
                                                  PoseidonID (..))
-import           Poseidon.Core.ColumnTypesUtils (CsvNamedRecord (..),
-                                                 ListColumn (..), getCsvNR,
-                                                 getMaybeListColumn)
+import           Poseidon.Core.ColumnTypesUtils (ListColumn (..), getCsvNR,
+                                                 getMaybeListColumn,
+                                                 mkCsvNamedRecord)
 import           Poseidon.Core.EntityTypes      (EntityInput,
                                                  IndividualInfo (..),
                                                  PacNameAndVersion (..),
@@ -185,7 +185,7 @@ runForge (
                             in  BC.intercalate ";" (prevTraces ++ [BC.pack (renderNameWithVersion sourcePac)])
                         Nothing -> BC.pack $ renderNameWithVersion sourcePac
                 let addColsHMwithTrace = HM.insert "Source_Package" newTraceEntry addColsHM
-                return $ jannoRow {jAdditionalColumns = CsvNamedRecord addColsHMwithTrace}
+                return $ jannoRow {jAdditionalColumns = mkCsvNamedRecord addColsHMwithTrace}
             else
                 return jannoRow
 
