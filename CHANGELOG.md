@@ -1,3 +1,10 @@
+- V 2.3.2.0:
+    - Made the README and CHANGELOG files of a package visible on the explorer page of the html API. The package reading process now also checks these files for valid UTF-8 encoding and warns about broken files.
+    - Compiled simple-datatables into trident, so that the data tables of the explorer do not have to be downloaded from a CDN any more. The necessary license information was added.
+    - Made the loading of external JavaScript libraries on the explorer pages more clever.
+    - Added a favicon for the explorer, which is served under `/favicon.svg`.
+    - Enlarged the cluster circles of the leaflet map, so that sample counts with five digits fit on one line.
+    - Drastically reduced the size of the plot data embedded in the explorer pages: The map and the timeline now receive separate, minimal JSON blobs (coordinates and IDs, and ages), and the full per-sample metadata for the map popups is now fetched on demand from a new `/plot-data` endpoint when a marker is clicked.
 - V 2.3.1.0:
     - Added CLI options for `modify` that allow to add `referenceGenomeAssembly` and `referenceGenomeAssemblyURL`.
     - Added another CLI option `--addJanno` for `modify` that allows to create a .janno file if non exists yet. This triggered some refactoring in Modify.hs, with a new helper `updateJanno` that handles all .janno-related logic.
