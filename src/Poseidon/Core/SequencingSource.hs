@@ -43,12 +43,12 @@ instance Semigroup SeqSourceRows where
         combineTwoSeqSources :: [SeqSourceRow] -> [SeqSourceRow] -> [SeqSourceRow]
         combineTwoSeqSources seqSource1 seqSource2 =
             let simpleSeqSourceSum = seqSource1 ++ seqSource2
-                toAddColNames = HM.keys (HM.unions (map (getCsvNR . sAdditionalColumns) simpleSeqSourceSum))
-                toAddEmptyCols = HM.fromList (map (\k -> (k, "n/a")) toAddColNames)
-            in map (addEmptyAddColsToSeqSourceRow toAddEmptyCols) simpleSeqSourceSum
-        addEmptyAddColsToSeqSourceRow :: Csv.NamedRecord -> SeqSourceRow -> SeqSourceRow
-        addEmptyAddColsToSeqSourceRow toAdd x =
-            x { sAdditionalColumns = CsvNamedRecord $ fillAddCols toAdd (getCsvNR $ sAdditionalColumns x) }
+                toAddSchema = V.fromList (sort (HM.keys (HM.unions (map (getCsvNR . sAdditionalColumns) simpleSeqSourceSum))))
+                toAddEmptyCols = HM.fromList (map (\k -> (k, "n/a")) (V.toList toAddSchema))
+            in map (addEmptyAddColsToSeqSourceRow toAddSchema toAddEmptyCols) simpleSeqSourceSum
+        addEmptyAddColsToSeqSourceRow :: V.Vector Bchs.ByteString -> Csv.NamedRecord -> SeqSourceRow -> SeqSourceRow
+        addEmptyAddColsToSeqSourceRow toAddSchema toAdd x =
+            x { sAdditionalColumns = compactWithSchema toAddSchema (fillAddCols toAdd (getCsvNR $ sAdditionalColumns x)) }
         fillAddCols :: Csv.NamedRecord -> Csv.NamedRecord -> Csv.NamedRecord
         fillAddCols toAdd cur = HM.union cur (toAdd `HM.difference` cur)
 
@@ -164,7 +164,7 @@ parseSeqSourceRowFromNamedRecord pv mandatory m = do
         <*> filterLookupOptional pv m "submitted_md5"
         -- beyond that read everything that is not in the set of defined variables
         -- as a separate hashmap
-        <*> pure (CsvNamedRecord (m `HM.difference` seqSourceRefHashMap))
+        <*> pure (mkCsvNamedRecord (m `HM.difference` seqSourceRefHashMap))
 
 instance Csv.ToNamedRecord SeqSourceRow where
     toNamedRecord s = explicitNA $ Csv.namedRecord [
