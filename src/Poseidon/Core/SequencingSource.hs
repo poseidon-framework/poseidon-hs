@@ -13,7 +13,7 @@ import           Poseidon.Core.ColumnTypesSSF
 import           Poseidon.Core.ColumnTypesUtils
 import           Poseidon.Core.Utils
 
-import           Control.Exception              (throwIO)
+import           Control.Exception              (evaluate, throwIO)
 import           Control.Monad                  (unless, when)
 import qualified Control.Monad                  as OP
 import qualified Control.Monad.Except           as E
@@ -261,13 +261,53 @@ readSeqSourceFileRow pv mandatoryCols seqSourcePath (lineNumber, row) = do
             -- return result
             case errOrSSFRow of
                 Left e  -> return $ Left $ PoseidonFileRowException seqSourcePath renderLocation e
-                Right r -> return $ Right r
+                Right r -> do
+                    -- force all record fields so the per-row cassava NamedRecord machinery is released
+                    liftIO $ evaluate (forceSeqSourceRow r)
+                    return $ Right r
             where
                 renderWarning :: String -> String
                 renderWarning e = "Cross-column anomaly in " ++ seqSourcePath ++ " " ++
                                   "in line " ++ renderLocation ++ ": " ++ e
                 renderLocation :: String
                 renderLocation =  show lineNumber
+
+-- | Force a parsed 'SeqSourceRow' to evaluated form.
+forceSeqSourceRow :: SeqSourceRow -> ()
+forceSeqSourceRow x = x `seq`
+    forceEvalMaybeList (sPoseidonID x) `seq`
+    forceEvalMaybe (sUDG x) `seq`
+    forceEvalMaybe (sLibraryBuilt x) `seq`
+    forceEvalMaybe (sSampleAccession x) `seq`
+    forceEvalMaybe (sStudyAccession x) `seq`
+    forceEvalMaybe (sRunAccession x) `seq`
+    forceEvalMaybe (sSampleAlias x) `seq`
+    forceEvalMaybe (sSecondarySampleAccession x) `seq`
+    forceEvalMaybe (sFirstPublic x) `seq`
+    forceEvalMaybe (sLastUpdated x) `seq`
+    forceEvalMaybe (sInstrumentModel x) `seq`
+    forceEvalMaybe (sLibraryLayout x) `seq`
+    forceEvalMaybe (sLibrarySource x) `seq`
+    forceEvalMaybe (sInstrumentPlatform x) `seq`
+    forceEvalMaybe (sLibraryName x) `seq`
+    forceEvalMaybe (sLibraryStrategy x) `seq`
+    forceEvalMaybeList (sFastqFTP x) `seq`
+    forceEvalMaybeList (sFastqASPERA x) `seq`
+    forceEvalMaybeList (sFastqBytes x) `seq`
+    forceEvalMaybeList (sFastqMD5 x) `seq`
+    forceEvalMaybe (sReadCount x) `seq`
+    forceEvalMaybeList (sSubmittedFTP x) `seq`
+    forceEvalMaybeList (sSubmittedMD5 x) `seq`
+    forceCsvNR (sAdditionalColumns x)
+  where
+    forceEvalMaybe :: Maybe a -> ()
+    forceEvalMaybe Nothing  = ()
+    forceEvalMaybe (Just v) = v `seq` ()
+    forceEvalMaybeList :: Maybe (ListColumn a) -> ()
+    forceEvalMaybeList Nothing               = ()
+    forceEvalMaybeList (Just (ListColumn l)) = forceAllElems l
+    forceAllElems :: [a] -> ()
+    forceAllElems = foldr (\v vs -> v `seq` vs) ()
 
 -- Global .ssf consistency checks
 
