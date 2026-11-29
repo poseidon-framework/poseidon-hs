@@ -22,11 +22,15 @@ import           Poseidon.Core.ServerClient     (AddColSpec (..),
                                                  ApiReturnData (..),
                                                  ServerApiReturnType (..))
 import           Poseidon.Core.ServerHTML
-import           Poseidon.Core.ServerStylesheet
+import           Poseidon.Core.ServerStylesheet (faviconSVGBS, htmlApiPlotsBS,
+                                                 htmlApiTableBS, picocssBS,
+                                                 simpleDatatablesCSSBS,
+                                                 simpleDatatablesJSBS)
 import           Poseidon.Core.ServerZipStream  (collectPackageZipFiles,
                                                  sendPackageArchive)
 import           Poseidon.Core.Utils            (LogA, PoseidonIO, envLogAction,
-                                                 logDebug, logInfo, logWithEnv)
+                                                 logDebug, logInfo, logWithEnv,
+                                                 readUtf8TextSafe, testLog)
 
 import           Control.Concurrent.MVar        (MVar, newEmptyMVar, putMVar)
 import           Control.Monad                  (forM)
@@ -50,6 +54,7 @@ import           Network.Wai.Handler.WarpTLS    (runTLS, tlsSettings,
                                                  tlsSettingsChain)
 import           Network.Wai.Middleware.Cors    (simpleCors)
 import           Poseidon.Core.BibFile          (renderBibEntry)
+import           System.FilePath                ((</>))
 import           Text.ParserCombinators.ReadP   (readP_to_S)
 import           Web.Scotty                     (ActionM, ScottyM, captureParam,
                                                  get, json, middleware,
@@ -268,10 +273,27 @@ runServer (ServeOptions archBaseDirs port ignoreChecksums certFiles) serverReady
 
         -- html API
 
+        -- favicon
+        get "/favicon.svg" $ do
+            setHeader "Content-Type" "image/svg+xml; charset=utf-8"
+            setHeader "Cache-Control" "public, max-age=86400"
+            raw faviconSVGBS
+        -- some browsers and tools probe the classic /favicon.ico location directly
+        get "/favicon.ico" $ redirect "/favicon.svg"
+
         -- css stylesheet
         get "/pico.css" $ do
             setHeader "Content-Type" "text/css; charset=utf-8"
+            setHeader "Cache-Control" "public, max-age=86400"
             raw picocssBS
+        get "/simple-datatables.min.js" $ do
+            setHeader "Content-Type" "text/javascript; charset=utf-8"
+            setHeader "Cache-Control" "public, max-age=86400"
+            raw simpleDatatablesJSBS
+        get "/simple-datatables.min.css" $ do
+            setHeader "Content-Type" "text/css; charset=utf-8"
+            setHeader "Cache-Control" "public, max-age=86400"
+            raw simpleDatatablesCSSBS
         get "/htmlapi-table.js" $ do
             setHeader "Content-Type" "text/javascript; charset=utf-8"
             setHeader "Cache-Control" "public, max-age=86400"
@@ -322,11 +344,18 @@ runServer (ServeOptions archBaseDirs port ignoreChecksums certFiles) serverReady
             allPacs     <- getArchiveContentByName archiveName archiveStore
             allVersions <- prepPacVersions pacName allPacs
             oneVersion  <- prepPacVersion pacVersionWL allVersions
+            maybeREADME <- case posPacReadmeFile oneVersion of
+                Nothing -> pure Nothing
+                Just fn -> liftIO . testLog . readUtf8TextSafe $ posPacBaseDir oneVersion </> fn
+            maybeCHANGELOG <- case posPacChangelogFile oneVersion of
+                Nothing -> pure Nothing
+                Just fn -> liftIO . testLog . readUtf8TextSafe $ posPacBaseDir oneVersion </> fn
             let plotSamples = prepPlotSamples archiveName oneVersion
                 bib = intercalate "\n" $ map renderBibEntry $ posPacBib oneVersion
                 pacVersion = getPacVersion oneVersion
             samples <- prepSamples oneVersion
-            packageVersionPage archiveName pacName pacVersion plotSamples bib oneVersion allVersions samples
+            packageVersionPage archiveName pacName pacVersion plotSamples bib
+                               maybeREADME maybeCHANGELOG oneVersion allVersions samples
         -- per sample pages
         get "/explorer/:archive_name/:package_name/:package_version/:sample" $ do
             logRequest logA
@@ -345,6 +374,24 @@ runServer (ServeOptions archBaseDirs port ignoreChecksums certFiles) serverReady
             sample <- prepSample sampleName samples
             let maybePlotSample = toPlotSample archiveName pacName pacVersion sample
             samplePage maybePlotSample sample
+
+        -- popup metadata for a single plot sample, fetched lazily by the
+        -- explorer map (see htmlapi-plots.js)
+        get "/plot-data/:archive_name/:sample" $ do
+            logRequest logA
+            archiveName <- captureParam "archive_name"
+            sampleName  <- captureParam "sample"
+            spec <- getArchiveSpecByName archiveName archiveStore
+            retiredPacs <- getRetiredPackages spec
+            pacs <- getArchiveContentByName archiveName archiveStore >>= filterRetired retiredPacs
+            let latestPlotSamples = concatMap (prepPlotSamples archiveName) (selectLatest pacs)
+                -- fall back to older versions for samples that are not part of
+                -- the latest packages anymore
+                allPlotSamples    = concatMap (prepPlotSamples archiveName) pacs
+            case filter (\ps -> mmPoseidonID ps == sampleName) latestPlotSamples ++
+                 filter (\ps -> mmPoseidonID ps == sampleName) allPlotSamples of
+                (ps : _) -> json ps
+                [] -> fail $ "Sample " ++ sampleName ++ " not found in archive " ++ archiveName
 
         -- catch anything else
         notFound $ fail "Unknown request"

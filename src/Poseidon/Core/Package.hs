@@ -89,6 +89,7 @@ import           Poseidon.Core.Utils            (LogA, PoseidonException (..),
                                                  envErrorLength, envLogAction,
                                                  logDebug, logError, logInfo,
                                                  logWarning, logWithEnv,
+                                                 readUtf8TextSafe,
                                                  renderPoseidonException)
 
 import           Control.DeepSeq                (($!!))
@@ -497,6 +498,14 @@ readPoseidonPackage opts ymlPath = do
 
     when (_readOptFullGeno opts) $ do
         logInfo $ "Trying to parse genotype data for package: " ++ tit
+
+    -- test reading of README and CHANGELOG to find encoding issues
+    _ <- case poseidonReadmeFilePath baseDir yml of
+            Nothing -> return Nothing
+            Just fn -> readUtf8TextSafe fn
+    _ <- case poseidonChangelogFilePath baseDir yml of
+            Nothing -> return Nothing
+            Just fn -> readUtf8TextSafe fn
 
     -- create PoseidonPackage
     let pac = PoseidonPackage baseDir ver (PacNameAndVersion tit pacVer) des con mod_ lic geno jannoF loadedJannoHeader janno jannoC seqSourceF seqSource seqSourceC bibF bib bibC readF changeF
