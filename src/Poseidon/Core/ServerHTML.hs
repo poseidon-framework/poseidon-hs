@@ -20,8 +20,7 @@ import qualified Data.ByteString.Char8          as BS
 import           Data.Csv                       (ToNamedRecord (..))
 import qualified Data.HashMap.Strict            as HM
 import           Data.List                      (intercalate, sortBy)
-import           Data.Maybe                     (catMaybes, fromJust, fromMaybe,
-                                                 mapMaybe)
+import           Data.Maybe                     (fromJust, fromMaybe, mapMaybe)
 import qualified Data.Text                      as T
 import qualified Data.Text.Encoding             as T
 import qualified Data.Text.Lazy                 as TL
@@ -108,8 +107,8 @@ plotMapJSON archiveName samples =
     roundCoord :: Double -> Double
     roundCoord x = fromInteger (round (x * 100000)) / 100000
     isGoodCoord s = case (mmLat s, mmLon s) of
-        (Just la, Just lo) -> True
-        _                  -> False
+        (Just _, Just _) -> True
+        _                -> False
 
 plotJSONScript :: T.Text -> T.Text -> H.Html
 plotJSONScript identifier samples =
