@@ -75,59 +75,72 @@ async function loadPlotLibraries() {
   await Promise.all(neededScripts.map(([src, integrity]) => loadScript(src, integrity)));
 }
 
+function formatYear(x) {
+  if (x == null || Number.isNaN(Number(x))) { return 'unknown'; }
+  x = Number(x);
+  return x < 0 ? `${Math.abs(x).toLocaleString()} BC` : `${x.toLocaleString()} AD`;
+}
+
+function samplePopupHTML(s) {
+  let age = s.mmAge;
+  if (
+    age == null &&
+    s.mmAgeStart != null &&
+    s.mmAgeStop != null &&
+    Number.isFinite(s.mmAgeStart) &&
+    Number.isFinite(s.mmAgeStop)
+  ) {
+    age = Math.round((s.mmAgeStart + s.mmAgeStop) / 2);
+  }
+  const lines = [];
+  lines.push('<b>Poseidon ID:</b> ' + s.mmPoseidonID);
+  lines.push('<b>Package:</b> ' + s.mmPackageName);
+  lines.push('<b>Package version:</b> ' + s.mmPackageVersion);
+  lines.push('<b>Archive:</b> ' + s.mmArchiveName);
+  lines.push('<b>Location:</b> ' + s.mmLocation);
+  lines.push('<b>Age:</b> ' + formatYear(age) + " (" + formatYear(s.mmAgeStart) + " - " + formatYear(s.mmAgeStop) + ")");
+  const packageLink = '<a href="/explorer/' + s.mmArchiveName + '/' + s.mmPackageName + '/' +
+      s.mmPackageVersion + '/' + s.mmPoseidonID +
+      '" style="text-decoration: underline; cursor: pointer;">Open sample</a>';
+  lines.push('<b>' + packageLink + '</b>');
+  return lines.join("<br>");
+}
+
+// load the popup metadata for a sample when it gets clicked
+function initialiseSamplePopup(marker, id, archiveName) {
+  let loaded = false;
+  marker.on('click', function () {
+    if (loaded) return;
+    loaded = true;
+    fetch('/plot-data/' + encodeURIComponent(archiveName) + '/' + encodeURIComponent(id))
+      .then(res => res.json())
+      .then(s => {
+        marker.bindPopup(samplePopupHTML(s)).openPopup();
+      })
+      .catch(function () {
+        marker.bindPopup('<b>Poseidon ID:</b> ' + id + '<br><i>Could not load sample details.</i>').openPopup();
+      });
+  });
+}
 
 async function initialisePlots() {
   await loadPlotLibraries();
 
-  const jsonEl = document.getElementById("samples-json");
-  if (!jsonEl) return;
-
-  const rawSamples = JSON.parse(jsonEl.textContent);
-
-  const samples = rawSamples.map(s => {
-    let mmAge = s.mmAge;
-    if (
-      mmAge == null &&
-      s.mmAgeStart != null &&
-      s.mmAgeStop != null &&
-      Number.isFinite(s.mmAgeStart) &&
-      Number.isFinite(s.mmAgeStop)
-    ) {
-      mmAge = Math.round((s.mmAgeStart + s.mmAgeStop) / 2);
-    }
-    return { ...s, mmAge: mmAge };
-  });
-
-    // prepare samples for plotting
-  const initialLength = samples.length;
-  const mapMarkers = samples.filter(s =>
-    s.mmLat != null &&
-    s.mmLon != null &&
-    Number.isFinite(s.mmLat) &&
-    Number.isFinite(s.mmLon)
-  );
-  const timelineMarkers = samples.filter(s =>
-    s.mmAge != null &&
-    Number.isFinite(s.mmAge)
-  );
-  const missingCoordinates = initialLength - mapMarkers.length;
-  const missingAge = initialLength - timelineMarkers.length;
-  
-  function formatYear(x) {
-    if (x == null || Number.isNaN(Number(x))) { return 'unknown'; }
-    x = Number(x);
-    return x < 0 ? `${Math.abs(x).toLocaleString()} BC` : `${x.toLocaleString()} AD`;
+  function readPlotJSON(id) {
+    const el = document.getElementById(id);
+    return el ? JSON.parse(el.textContent) : null;
   }
-  
+  const timelineData = readPlotJSON("samples-timeline-json");
+  const mapData = readPlotJSON("samples-map-json");
+  if (!timelineData && !mapData) return;
+
   // timeline plot with Vega-Lite
-  if (document.querySelector('#timelineid')) {
-      const timelineEl = document.querySelector('#timelineid');
+  if (timelineData && document.querySelector('#timelineid')) {
+      const ages = timelineData.ages;
       const binWidth = 100;
       // bin data
       const bins = new Map();
-      for (const s of timelineMarkers) {
-          const age = Number(s.mmAge);
-          if (!Number.isFinite(age)) continue;
+      for (const age of ages) {
           const binStart = Math.floor(age / binWidth) * binWidth;
           const binEnd = binStart + binWidth;
           const key = `${binStart}:${binEnd}`;
@@ -135,13 +148,10 @@ async function initialisePlots() {
               bins.set(key, {
                   binStart,
                   binEnd,
-                  count: 0,
-                  ids: []
+                  count: 0
               });
           }
-          const entry = bins.get(key);
-          entry.count += 1;
-          entry.ids.push(s.mmPoseidonID);
+          bins.get(key).count += 1;
       }
       const timelineBins = Array.from(bins.values())
           .sort((a, b) => a.binStart - b.binStart)
@@ -155,9 +165,6 @@ async function initialisePlots() {
           });
       const maxCount = Math.max(...timelineBins.map(d => d.count));
       const yMax = Math.ceil(maxCount * 1.15);
-      const ages = timelineMarkers
-          .map(s => Number(s.mmAge))
-          .filter(Number.isFinite);
       const dataMin = Math.min(...ages);
       const dataMax = Math.max(...ages);
       const domainStart = dataMin - 2000;
@@ -242,20 +249,21 @@ async function initialisePlots() {
           renderer: 'canvas'
       });
   }
-  
+
   // leaflet map
-  if (document.querySelector('#mapid')) {
+  if (mapData && document.querySelector('#mapid')) {
       var mymap = L.map('mapid').setView([35, 10], 1);
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
           maxZoom: 19,
           attribution: 'Map data <a href="https://www.openstreetmap.org/">OpenStreetMap</a> contributors'
       }).addTo(mymap);
       // add legend
+      const missingAge = timelineData ? timelineData.missingAge : '?';
       var legend = L.control({position: 'bottomright'});
       legend.onAdd = function (map) {
           var div = L.DomUtil.create('div', 'info legend');
-          div.innerHTML = initialLength + ' samples loaded<br>' +
-                          missingCoordinates + ' lat/lon missing<br>' +
+          div.innerHTML = mapData.total + ' samples loaded<br>' +
+                          mapData.missingCoordinates + ' lat/lon missing<br>' +
                           missingAge + ' ages missing<br>';
           return div;
       };
@@ -287,40 +295,32 @@ async function initialisePlots() {
           chunkedLoading: true,
           iconCreateFunction: makeClusterIcon,
       });
-      for (var i = 0; i<mapMarkers.length; i++) {
-          const s = mapMarkers[i];
-          // prepare popup message
-          const packageLink = '<a href="/explorer/' + s.mmArchiveName + '/' + s.mmPackageName + '/' + s.mmPackageVersion + '/' + s.mmPoseidonID + '" style="text-decoration: underline; cursor: pointer;">Open sample</a>';
-          const popupContentLines = [];
-          popupContentLines.push('<b>Poseidon ID:</b> ' + s.mmPoseidonID);
-          popupContentLines.push('<b>Package:</b> ' + s.mmPackageName);
-          popupContentLines.push('<b>Package version:</b> ' + s.mmPackageVersion);
-          popupContentLines.push('<b>Archive:</b> ' + s.mmArchiveName);
-          popupContentLines.push('<b>Location:</b> ' + s.mmLocation);
-          popupContentLines.push('<b>Age:</b> ' + formatYear(s.mmAge) + " (" + formatYear(s.mmAgeStart) + " - " + formatYear(s.mmAgeStop) + ")");
-          popupContentLines.push('<b>' + packageLink + '</b>');
-          const popupContent = popupContentLines.join("<br>");
-          // create a marker with a popup
-          L.marker([s.mmLat, s.mmLon])
-          .bindTooltip(s.mmPoseidonID, {
-            direction: 'right',
-            sticky: true,
-            opacity: 1,
-            className: 'poseidon-tooltip'
-          })
-          .bindPopup(popupContent)
-          .addTo(markers);
+      const lats = mapData.lat;
+      const lons = mapData.lon;
+      const ids = mapData.id;
+      for (var i = 0; i < lats.length; i++) {
+          // markers are cheap; their expensive popup metadata is loaded on demand
+          const marker = L.marker([lats[i], lons[i]])
+              .bindTooltip(ids[i], {
+                  direction: 'right',
+                  sticky: true,
+                  opacity: 1,
+                  className: 'poseidon-tooltip'
+              });
+          initialiseSamplePopup(marker, ids[i], mapData.archive);
+          marker.addTo(markers);
       }
       mymap.addLayer(markers);
   }
-  
+
 }
 
 document.addEventListener("DOMContentLoaded", function () {
   const hasPlots =
     document.getElementById("timelineid") &&
     document.getElementById("mapid") &&
-    document.getElementById("samples-json");
+    (document.getElementById("samples-timeline-json") ||
+      document.getElementById("samples-map-json"));
 
   if (!hasPlots) return;
 

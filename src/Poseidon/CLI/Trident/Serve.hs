@@ -375,6 +375,24 @@ runServer (ServeOptions archBaseDirs port ignoreChecksums certFiles) serverReady
             let maybePlotSample = toPlotSample archiveName pacName pacVersion sample
             samplePage maybePlotSample sample
 
+        -- popup metadata for a single plot sample, fetched lazily by the
+        -- explorer map (see htmlapi-plots.js)
+        get "/plot-data/:archive_name/:sample" $ do
+            logRequest logA
+            archiveName <- captureParam "archive_name"
+            sampleName  <- captureParam "sample"
+            spec <- getArchiveSpecByName archiveName archiveStore
+            retiredPacs <- getRetiredPackages spec
+            pacs <- getArchiveContentByName archiveName archiveStore >>= filterRetired retiredPacs
+            let latestPlotSamples = concatMap (prepPlotSamples archiveName) (selectLatest pacs)
+                -- fall back to older versions for samples that are not part of
+                -- the latest packages anymore
+                allPlotSamples    = concatMap (prepPlotSamples archiveName) pacs
+            case filter (\ps -> mmPoseidonID ps == sampleName) latestPlotSamples ++
+                 filter (\ps -> mmPoseidonID ps == sampleName) allPlotSamples of
+                (ps : _) -> json ps
+                [] -> fail $ "Sample " ++ sampleName ++ " not found in archive " ++ archiveName
+
         -- catch anything else
         notFound $ fail "Unknown request"
 
