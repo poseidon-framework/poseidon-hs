@@ -1,3 +1,4 @@
+{-# LANGUAGE DeriveAnyClass      #-}
 {-# LANGUAGE DeriveGeneric       #-}
 {-# LANGUAGE OverloadedStrings   #-}
 {-# LANGUAGE ScopedTypeVariables #-}
@@ -10,6 +11,7 @@
 
 module Poseidon.Core.ColumnTypesUtils where
 
+import           Control.DeepSeq               (NFData (..))
 import qualified Control.Monad.Except          as E
 import qualified Control.Monad.Writer          as W
 import           Data.ByteString               as S
@@ -124,7 +126,7 @@ allEqual x  = Prelude.length (L.nub x) == 1
 data CsvNamedRecord = CsvNamedRecord
     { cnrSchema :: !(V.Vector Bchs.ByteString) -- ^ sorted, unique; shared across rows of one file
     , cnrValues :: !(V.Vector Bchs.ByteString) -- ^ cell values aligned to 'cnrSchema'
-    } deriving (Show, Eq, G.Generic)
+    } deriving (Show, Eq, G.Generic, NFData)
 
 getCsvNR :: CsvNamedRecord -> Csv.NamedRecord
 getCsvNR (CsvNamedRecord schema vals) =
@@ -137,9 +139,6 @@ compactWithSchema schema m =
 mkCsvNamedRecord :: Csv.NamedRecord -> CsvNamedRecord
 mkCsvNamedRecord m = compactWithSchema (V.fromList (L.sort (HM.keys m))) m
 
--- | force every cell value (values cells built lazily pin the source map)
-forceCsvNR :: CsvNamedRecord -> ()
-forceCsvNR (CsvNamedRecord _ vals) = V.foldr' (\v a -> v `seq` a) () vals
 
 -- helper functions for .csv/.tsv reading
 checkMandatory :: Csv.NamedRecord -> Bchs.ByteString -> Csv.Parser ()
@@ -170,7 +169,7 @@ explicitNA = HM.map (\x -> if Bchs.null x then "n/a" else x)
 
 -- | A general datatype for janno list columns
 newtype ListColumn a = ListColumn {getListColumn :: [a]}
-    deriving (Eq, Ord, G.Generic, Show)
+    deriving (Eq, Ord, G.Generic, Show, NFData)
 
 getMaybeListColumn :: Maybe (ListColumn a) -> [a]
 getMaybeListColumn Nothing  = []
