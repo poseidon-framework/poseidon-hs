@@ -93,6 +93,7 @@ testPoseidonSampleFromJannoFile = describe "Poseidon.Core.Janno.readJannoFile" $
     let minimalJannoPath      = "test/testDat/testJannoFiles/minimal.janno"
     let normalJannoPath       = "test/testDat/testJannoFiles/normal.janno"
     let borkedJannoPath       = "test/testDat/testJannoFiles/borked.janno"
+    let crlfJannoPath         = "test/testDat/testJannoFiles/crlf_additional_last.janno"
     it "should read minimal janno files correctly" $ do
         (_, JannoRows janno) <- testLog $ readJannoFile latestPoseidonVersion [] minimalJannoPath
         length janno `shouldBe` 3
@@ -246,6 +247,13 @@ testPoseidonSampleFromJannoFile = describe "Poseidon.Core.Janno.readJannoFile" $
                                                               ,("Date_Note","n/a")
                                                               ,("Relation_Note","xxx")
                                                               ,("Source_Tissue","xxx")])
+                                                           ]
+
+    it "should read additional columns correctly from janno files with CRLF line endings" $ do
+        (_, JannoRows janno) <- testLog $ readJannoFile latestPoseidonVersion [] crlfJannoPath
+        map jPoseidonID janno                   `shouldBe` [ "XXX011", "XXX012" ]
+        map jAdditionalColumns janno            `shouldBe` [ mkCsvNamedRecord (HM.fromList [("Extra_Column","foo")])
+                                                           , mkCsvNamedRecord (HM.fromList [("Extra_Column","bar")])
                                                            ]
 
     -- the following tests should be more precise and comprehensive; we should consider refactoring

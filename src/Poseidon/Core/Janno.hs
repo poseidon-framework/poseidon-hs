@@ -432,7 +432,9 @@ readJannoFile pv mandatoryCols jannoPath = do
     -- create header + individual line combination
         headerOnlyPotentiallyWithQuotes = snd $ head jannoFileRowsWithNumberFiltered
         -- removing the quotes like this might cause issues in edge cases
-        headerOnly = Bch.filter (/= '"') headerOnlyPotentiallyWithQuotes
+        -- removing '\r' as well keeps the column names consistent with cassava's
+        -- parsed keys for files with Windows (CRLF) line endings
+        headerOnly = Bch.filter (\c -> c /= '"' && c /= '\r') headerOnlyPotentiallyWithQuotes
         rowsOnly = tail jannoFileRowsWithNumberFiltered
         jannoFileRowsWithHeader = map (second (\x -> headerOnly <> "\n" <> x)) rowsOnly
     -- report missing or additional columns
@@ -440,7 +442,7 @@ readJannoFile pv mandatoryCols jannoPath = do
         missing_columns = map Bchs.unpack $ jannoHeader \\ jannoColNames
         additional_columns = map Bchs.unpack $ jannoColNames \\ jannoHeader
         -- shared schema of additional columns, passed to every row
-        addSchema = V.fromList (sort (jannoColNames \\ jannoHeader))
+        addSchema = V.fromList (sort (nub jannoColNames \\ jannoHeader))
     --unless (null missing_columns) $ do
     --    logDebug ("Missing standard columns: " ++ intercalate ", " missing_columns)
     unless (null additional_columns) $ do

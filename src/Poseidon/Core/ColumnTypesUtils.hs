@@ -18,6 +18,7 @@ import           Data.Char                     (chr, ord)
 import qualified Data.Csv                      as Csv
 import qualified Data.HashMap.Strict           as HM
 import qualified Data.List                     as L
+import           Data.Maybe                    (fromMaybe)
 import qualified Data.Text                     as T
 import qualified Data.Text.Encoding            as T
 import           Data.Typeable                 (Typeable)
@@ -129,20 +130,14 @@ getCsvNR :: CsvNamedRecord -> Csv.NamedRecord
 getCsvNR (CsvNamedRecord schema vals) =
     HM.fromList $ Prelude.zip (V.toList schema) (V.toList vals)
 
--- | Build from a 'Csv.NamedRecord', reusing a file-level schema.
 compactWithSchema :: V.Vector Bchs.ByteString -> Csv.NamedRecord -> CsvNamedRecord
 compactWithSchema schema m =
-    CsvNamedRecord schema $ V.map (\n -> case HM.lookup n m of
-                                           Just v  -> v
-                                           Nothing -> Bchs.empty) schema
+    CsvNamedRecord schema $ V.map (\n -> fromMaybe Bchs.empty (HM.lookup n m)) schema
 
--- | Build standalone, deriving the schema from the map's own keys.
 mkCsvNamedRecord :: Csv.NamedRecord -> CsvNamedRecord
-mkCsvNamedRecord m =
-    let schema = V.fromList (L.sort (HM.keys m))
-    in  CsvNamedRecord schema $ V.fromList (Prelude.map (m HM.!) (V.toList schema))
+mkCsvNamedRecord m = compactWithSchema (V.fromList (L.sort (HM.keys m))) m
 
--- | Force every cell value (values cells built lazily pin the source map).
+-- | force every cell value (values cells built lazily pin the source map)
 forceCsvNR :: CsvNamedRecord -> ()
 forceCsvNR (CsvNamedRecord _ vals) = V.foldr' (\v a -> v `seq` a) () vals
 

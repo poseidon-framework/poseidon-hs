@@ -25,7 +25,7 @@ import qualified Data.ByteString.Lazy.Char8     as Bch
 import qualified Data.Csv                       as Csv
 import           Data.Either                    (lefts, rights)
 import qualified Data.HashMap.Strict            as HM
-import           Data.List                      (foldl', nub, sort)
+import           Data.List                      (foldl', nub, sort, (\\))
 import           Data.Maybe                     (catMaybes, isJust, mapMaybe)
 import qualified Data.Vector                    as V
 import           Generics.SOP.TH                (deriveGeneric)
@@ -135,8 +135,8 @@ seqSourceRefHashMap = HM.fromList $ map (\x -> (x, ())) seqSourceHeader
 
 -- instance Csv.FromNamedRecord SeqSourceRow where
 --     parseNamedRecord m = SeqSourceRow
-parseSeqSourceRowFromNamedRecord :: PoseidonVersion -> [Bchs.ByteString] -> Csv.NamedRecord -> Csv.Parser SeqSourceRow
-parseSeqSourceRowFromNamedRecord pv mandatory m = do
+parseSeqSourceRowFromNamedRecord :: PoseidonVersion -> [Bchs.ByteString] -> V.Vector Bchs.ByteString -> Csv.NamedRecord -> Csv.Parser SeqSourceRow
+parseSeqSourceRowFromNamedRecord pv mandatory addSchema m = do
     mapM_ (checkMandatory m) mandatory
     SeqSourceRow
         <$> filterLookupOptional pv m "poseidon_IDs"
@@ -164,7 +164,7 @@ parseSeqSourceRowFromNamedRecord pv mandatory m = do
         <*> filterLookupOptional pv m "submitted_md5"
         -- beyond that read everything that is not in the set of defined variables
         -- as a separate hashmap
-        <*> pure (mkCsvNamedRecord (m `HM.difference` seqSourceRefHashMap))
+        <*> pure (compactWithSchema addSchema (m `HM.difference` seqSourceRefHashMap))
 
 instance Csv.ToNamedRecord SeqSourceRow where
     toNamedRecord s = explicitNA $ Csv.namedRecord [
@@ -219,11 +219,16 @@ readSeqSourceFile pv mandatoryCols seqSourcePath = do
     -- create header + individual line combination
         headerOnlyPotentiallyWithQuotes = snd $ head seqSourceFileRowsWithNumberFiltered
         -- removing the quotes like this might cause issues in edge cases
-        headerOnly = Bch.filter (/= '"') headerOnlyPotentiallyWithQuotes
+        -- removing '\r' as well keeps the column names consistent with cassava's
+        -- parsed keys for files with Windows (CRLF) line endings
+        headerOnly = Bch.filter (\c -> c /= '"' && c /= '\r') headerOnlyPotentiallyWithQuotes
         rowsOnly = tail seqSourceFileRowsWithNumberFiltered
         seqSourceFileRowsWithHeader = map (second (\x -> headerOnly <> "\n" <> x)) rowsOnly
+        -- shared schema of additional columns, passed to every row
+        seqSourceColNames = map Bch.toStrict (Bch.split '\t' headerOnly)
+        addSchema = V.fromList (sort (nub seqSourceColNames \\ seqSourceHeader))
     -- read seqSourceFile by rows
-    seqSourceRepresentation <- mapM (readSeqSourceFileRow pv mandatoryCols seqSourcePath) seqSourceFileRowsWithHeader
+    seqSourceRepresentation <- mapM (readSeqSourceFileRow pv mandatoryCols addSchema seqSourcePath) seqSourceFileRowsWithHeader
     -- error case management
     if not (null (lefts seqSourceRepresentation))
     then do
@@ -237,11 +242,12 @@ readSeqSourceFile pv mandatoryCols seqSourcePath = do
 -- | A function to read one row of a seqSourceFile
 readSeqSourceFileRow :: PoseidonVersion
                      -> [Bchs.ByteString]
+                     -> V.Vector Bchs.ByteString
                      -> FilePath
                      -> (Int, Bch.ByteString)
                      -> PoseidonIO (Either PoseidonException SeqSourceRow)
-readSeqSourceFileRow pv mandatoryCols seqSourcePath (lineNumber, row) = do
-    let decoded = Csv.decodeByNameWithP (parseSeqSourceRowFromNamedRecord pv mandatoryCols) decodingOptions row
+readSeqSourceFileRow pv mandatoryCols addSchema seqSourcePath (lineNumber, row) = do
+    let decoded = Csv.decodeByNameWithP (parseSeqSourceRowFromNamedRecord pv mandatoryCols addSchema) decodingOptions row
         simplifiedDecoded = (\(_,rs) -> V.head rs) <$> decoded
     case simplifiedDecoded of
         Left e -> do
