@@ -12,9 +12,9 @@ import qualified Data.ByteString.Char8          as B
 import qualified Data.Vector                    as V
 import           Pipes                          (Pipe, cat)
 import qualified Pipes.Prelude                  as P
-import           Poseidon.Core.ColumnTypesJanno (GroupName (..),
-                                                 JannoGenotypePloidy (..),
-                                                 PoseidonID (..))
+import           Poseidon.Core.ColumnTypesJanno (JannoGenotypePloidy (..),
+                                                 mkGroupName, unGroupName,
+                                                 unPoseidonID)
 import           Poseidon.Core.ColumnTypesUtils (ListColumn (..))
 import           Poseidon.Core.EntityTypes      (IndividualInfo (..),
                                                  SignedEntitiesList,
@@ -51,9 +51,9 @@ addGroupDefs groupDefs pacs = do -- this loops through all input packages
             let oldGroupNames = getListColumn . jGroupName $ jannoRow
             let additionalGroupNames = do -- this loops through each new group definition and returns those group names that apply to this janno-row
                     (groupName, signedEntityList) <- groupDefs
-                    let indInfo = IndividualInfo (B.unpack . unPoseidonID . jPoseidonID $ jannoRow) (map (\(GroupName n) -> B.unpack n) oldGroupNames) (makePacNameAndVersion pac)
+                    let indInfo = IndividualInfo (B.unpack . unPoseidonID . jPoseidonID $ jannoRow) (map (B.unpack . unGroupName) oldGroupNames) (makePacNameAndVersion pac)
                     True <- return $ indInfoConformsToEntitySpecs indInfo isLatest signedEntityList -- this checks whether a new group-def applies to this janno-row
-                    return . GroupName . B.pack $ groupName -- only returns if the previous row pattern-matched, i.e. if the group applies
+                    return . mkGroupName . B.pack $ groupName -- only returns if the previous row pattern-matched, i.e. if the group applies
             return $ jannoRow {jGroupName = ListColumn (oldGroupNames ++ additionalGroupNames)} -- returns a new janno-row with the new group definitions
     return $ pac {posPacJanno = newJanno} -- returns a new package with the new janno
 

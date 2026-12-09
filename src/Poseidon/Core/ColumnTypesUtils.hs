@@ -16,6 +16,7 @@ import qualified Control.Monad.Except          as E
 import qualified Control.Monad.Writer          as W
 import           Data.ByteString               as S
 import qualified Data.ByteString.Char8         as Bchs
+import qualified Data.ByteString.Short         as SBS
 import           Data.Char                     (chr, ord)
 import qualified Data.Csv                      as Csv
 import qualified Data.HashMap.Strict           as HM
@@ -25,6 +26,8 @@ import qualified Data.Text                     as T
 import qualified Data.Text.Encoding            as T
 import           Data.Typeable                 (Typeable)
 import qualified Data.Vector                   as V
+import qualified Data.Vector.Unboxed           as VU
+import           Data.Word                     (Word32)
 import           Generics.SOP                  (All, Generic (Code, from),
                                                 HCollapse (hcollapse), I (..),
                                                 K (K), Proxy (..), hcmap, unSOP,
@@ -120,21 +123,35 @@ allEqual x  = Prelude.length (L.nub x) == 1
 
 -- | A datatype to collect additional, unpecified .csv/.tsv file columns.
 -- To keep per-row memory low, the column names (schema) are stored once and
--- shared by all rows of a file, and each row only stores its cell values
--- aligned to the schema. 'getCsvNR' materializes the original cassava
--- 'Csv.NamedRecord' HashMap on demand (e.g. when writing).
+-- shared by all rows of a file. Each row stores its cell values aligned to
+-- the schema, concatenated into one compact (unpinned) byte array, plus the
+-- end offset of each cell. Storing many small 'Bchs.ByteString's instead
+-- would cost a constructor per cell, and as slices they would keep the whole
+-- per-row parse buffer (including a copy of the header) alive.
+-- 'getCsvNR' materializes the original cassava 'Csv.NamedRecord' HashMap on
+-- demand (e.g. when writing).
 data CsvNamedRecord = CsvNamedRecord
     { cnrSchema :: !(V.Vector Bchs.ByteString) -- ^ sorted, unique; shared across rows of one file
-    , cnrValues :: !(V.Vector Bchs.ByteString) -- ^ cell values aligned to 'cnrSchema'
+    , cnrBlob   :: !SBS.ShortByteString        -- ^ all cell values, concatenated in schema order
+    , cnrEnds   :: !(VU.Vector Word32)         -- ^ end offset of each cell in 'cnrBlob'
     } deriving (Show, Eq, G.Generic, NFData)
 
+-- | The cell values, aligned to 'cnrSchema'.
+csvNRValues :: CsvNamedRecord -> [Bchs.ByteString]
+csvNRValues (CsvNamedRecord _ blob ends) =
+    let b = SBS.fromShort blob
+        es = L.map fromIntegral (VU.toList ends)
+    in  Prelude.zipWith (\start end -> Bchs.take (end - start) (Bchs.drop start b)) (0 : es) es
+
 getCsvNR :: CsvNamedRecord -> Csv.NamedRecord
-getCsvNR (CsvNamedRecord schema vals) =
-    HM.fromList $ Prelude.zip (V.toList schema) (V.toList vals)
+getCsvNR x = HM.fromList $ Prelude.zip (V.toList (cnrSchema x)) (csvNRValues x)
 
 compactWithSchema :: V.Vector Bchs.ByteString -> Csv.NamedRecord -> CsvNamedRecord
 compactWithSchema schema m =
-    CsvNamedRecord schema $ V.map (\n -> fromMaybe Bchs.empty (HM.lookup n m)) schema
+    let vals = L.map (\n -> fromMaybe Bchs.empty (HM.lookup n m)) (V.toList schema)
+    in  CsvNamedRecord schema
+            (SBS.toShort (Bchs.concat vals))
+            (VU.fromList (L.map fromIntegral (L.drop 1 (L.scanl (+) 0 (L.map Bchs.length vals)))))
 
 mkCsvNamedRecord :: Csv.NamedRecord -> CsvNamedRecord
 mkCsvNamedRecord m = compactWithSchema (V.fromList (L.sort (HM.keys m))) m

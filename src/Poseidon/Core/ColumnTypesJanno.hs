@@ -13,6 +13,7 @@ import           Country                        (Country, alphaTwoUpper,
                                                  decodeAlphaTwo)
 import qualified Data.Attoparsec.Text           as A
 import qualified Data.ByteString.Char8          as B
+import qualified Data.ByteString.Short          as SBS
 import qualified Data.Csv                       as Csv
 import           Data.Scientific                (FPFormat (..), Scientific,
                                                  formatScientific)
@@ -56,48 +57,64 @@ instance Ord GeneticSex where
 instance Csv.ToField GeneticSex where   toField x  = Csv.toField $ show x
 instance FromFieldVersioned GeneticSex where parseFieldVersioned pv = parseTypeCSV pv "Genetic_Sex"
 
-newtype PoseidonID = PoseidonID {unPoseidonID :: B.ByteString} deriving (Eq, Ord, Generic, NFData)
+-- Stored as an unpinned 'SBS.ShortByteString': a small pinned 'B.ByteString'
+-- per row can keep a whole 4 KB block of otherwise dead memory (e.g. parse
+-- buffers) alive, because the garbage collector cannot move pinned data.
+newtype PoseidonID = PoseidonID SBS.ShortByteString deriving (Eq, Ord, Generic, NFData)
+
+mkPoseidonID :: B.ByteString -> PoseidonID
+mkPoseidonID = PoseidonID . SBS.toShort
+
+unPoseidonID :: PoseidonID -> B.ByteString
+unPoseidonID (PoseidonID x) = SBS.fromShort x
 
 instance Makeable PoseidonID where
-    make _ x = (return . PoseidonID . B.pack . T.unpack) x
+    make _ x = (return . mkPoseidonID . B.pack . T.unpack) x
 
 instance Suspicious PoseidonID where
     inspect = const Nothing
 
 instance Show PoseidonID where
-    show (PoseidonID x) = B.unpack x
+    show x = B.unpack (unPoseidonID x)
 
 instance Csv.ToField PoseidonID where
-    toField (PoseidonID x) = Csv.toField x
+    toField x = Csv.toField (unPoseidonID x)
 
 instance FromFieldVersioned PoseidonID where
     parseFieldVersioned pv = parseTypeCSV pv "Poseidon_ID"
 
 -- the IsString instance allows us to write PoseidonID "MyID" directly, mainly for testing purposes.
 instance IsString PoseidonID where
-    fromString str = PoseidonID (B.pack str)
+    fromString = mkPoseidonID . B.pack
 
 -- | A datatype for the Group_Name .janno column
-newtype GroupName = GroupName {unGroupName :: B.ByteString} deriving (Eq, Ord, Generic, NFData)
+-- Stored as an unpinned 'SBS.ShortByteString', see 'PoseidonID'
+newtype GroupName = GroupName SBS.ShortByteString deriving (Eq, Ord, Generic, NFData)
+
+mkGroupName :: B.ByteString -> GroupName
+mkGroupName = GroupName . SBS.toShort
+
+unGroupName :: GroupName -> B.ByteString
+unGroupName (GroupName x) = SBS.fromShort x
 
 instance Makeable GroupName where
-    make _ x = (return . GroupName . B.pack . T.unpack) x
+    make _ x = (return . mkGroupName . B.pack . T.unpack) x
 
 instance Suspicious GroupName where
     inspect = const Nothing
 
 instance Show GroupName where
-    show (GroupName x) = B.unpack x
+    show x = B.unpack (unGroupName x)
 
 instance Csv.ToField GroupName where
-    toField (GroupName x) = Csv.toField x
+    toField x = Csv.toField (unGroupName x)
 
 instance FromFieldVersioned GroupName where
     parseFieldVersioned pv = parseTypeCSV pv "Group_Name"
 
 -- the IsString instance allows us to write GroupName "MyGroup" directly, mainly for testing purposes.
 instance IsString GroupName where
-    fromString str = GroupName (B.pack str)
+    fromString = mkGroupName . B.pack
 
 -- | A datatype for the Individual_ID .janno column
 newtype JannoIndividualID = JannoIndividualID T.Text deriving (Eq, Ord, Generic, NFData)

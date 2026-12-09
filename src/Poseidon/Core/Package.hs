@@ -38,11 +38,11 @@ module Poseidon.Core.Package (
 import           Poseidon.Core.BibFile          (BibEntry (..), BibTeX,
                                                  readBibTeXFile)
 import           Poseidon.Core.ColumnTypesJanno (GeneticSex (..),
-                                                 GroupName (..),
                                                  JannoGenotypePloidy (..),
                                                  JannoLibraryBuilt (..),
                                                  JannoPublication (..),
-                                                 JannoUDG (..), PoseidonID (..))
+                                                 JannoUDG (..), PoseidonID,
+                                                 unGroupName, unPoseidonID)
 import           Poseidon.Core.ColumnTypesSSF   (SSFLibraryBuilt (..),
                                                  SSFUDG (..))
 import           Poseidon.Core.ColumnTypesUtils (ListColumn (..),
