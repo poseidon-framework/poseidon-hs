@@ -13,13 +13,16 @@ import           Poseidon.Core.ServerStylesheet
 
 import           Control.Monad                  (forM_, unless)
 import           Data.Aeson                     (defaultOptions, encode,
-                                                 genericToEncoding)
+                                                 genericToEncoding, object,
+                                                 (.=))
 import           Data.Aeson.Types               (ToJSON (..))
 import qualified Data.ByteString.Char8          as BS
 import           Data.Csv                       (ToNamedRecord (..))
 import qualified Data.HashMap.Strict            as HM
 import           Data.List                      (intercalate, sortBy)
-import           Data.Maybe                     (fromMaybe)
+import qualified Data.Map.Strict                as M
+import           Data.Maybe                     (fromJust, fromMaybe, mapMaybe)
+import qualified Data.Set                       as Set
 import qualified Data.Text                      as T
 import qualified Data.Text.Encoding             as T
 import qualified Data.Text.Lazy                 as TL
@@ -59,18 +62,77 @@ instance ToJSON PlotSample where
 dataToJSON :: ToJSON a => a -> T.Text
 dataToJSON = TL.toStrict . TLE.decodeUtf8 . encode
 
-samplesJsonScript :: T.Text -> H.Html
-samplesJsonScript samples =
-  H.script
-    ! A.id "samples-json"
-    ! A.type_ "application/json"
-    $ H.preEscapedToHtml (escapeJsonForScript samples)
-
 escapeJsonForScript :: T.Text -> T.Text
 escapeJsonForScript =
     T.replace "&" "\\u0026"
   . T.replace ">" "\\u003e"
   . T.replace "<" "\\u003c"
+
+plotTimelineJSON :: [PlotSample] -> T.Text
+plotTimelineJSON samples =
+    let ages = mapMaybe sampleAge samples
+        total = length samples
+        missingAge = total - length ages
+    in dataToJSON $ object [
+        "total" .= total,
+        "missingAge" .= missingAge,
+        "ages" .= ages
+        ]
+  where
+    -- final age of a sample: the recorded median age, or the midpoint of the
+    -- start/stop interval when no median is given (mirrors the old client logic)
+    sampleAge :: PlotSample -> Maybe Int
+    sampleAge s = case mmAge s of
+        Just a  -> Just a
+        Nothing -> case (mmAgeStart s, mmAgeStop s) of
+            (Just st, Just sp) -> Just ((st + sp + 1) `div` 2)
+            _                  -> Nothing
+
+plotMapJSON :: String -> [PlotSample] -> T.Text
+plotMapJSON archiveName samples =
+    let good = filter isGoodCoord samples
+        total = length samples
+        missing = total - length good
+        ids = map mmPoseidonID good
+        lat = map (roundCoord . fromJust . mmLat) good
+        lon = map (roundCoord . fromJust . mmLon) good
+        -- every marker refers to its source package (version) by an index
+        -- into a short list of packages, so the popup request can address
+        -- exactly the sample that is shown on the map
+        pacKeys = map pacKey good
+        pacs = Set.toList (Set.fromList pacKeys)
+        pacIndex = M.fromList (zip pacs [0 :: Int ..])
+        pacIdx = map (pacIndex M.!) pacKeys
+    in dataToJSON $ object [
+        "archive" .= archiveName,
+        "total" .= total,
+        "missingCoordinates" .= missing,
+        "packages" .= map (\(n, v) -> object ["name" .= n, "version" .= v]) pacs,
+        "package" .= pacIdx,
+        "id" .= ids,
+        "lat" .= lat,
+        "lon" .= lon
+        ]
+  where
+    pacKey s = (mmPackageName s, mmPackageVersion s)
+    -- approx. 1m precision is plenty for a map pin and keeps the JSON short
+    roundCoord :: Double -> Double
+    roundCoord x = fromInteger (round (x * 100000)) / 100000
+    isGoodCoord s = case (mmLat s, mmLon s) of
+        (Just _, Just _) -> True
+        _                -> False
+
+plotJSONScript :: T.Text -> T.Text -> H.Html
+plotJSONScript identifier samples =
+  H.script
+    ! A.id (H.toValue identifier)
+    ! A.type_ "application/json"
+    $ H.preEscapedToHtml (escapeJsonForScript samples)
+
+plotJSONScripts :: String -> [PlotSample] -> H.Html
+plotJSONScripts archiveName plotSamples =
+  plotJSONScript "samples-timeline-json" (plotTimelineJSON plotSamples)
+    <> plotJSONScript "samples-map-json" (plotMapJSON archiveName plotSamples)
 
 -- html template
 
@@ -89,18 +151,16 @@ explorerPage urlPath extraHead content = do
 header :: H.Html -> H.Markup
 header extraHead = H.head $ do
     H.meta ! A.charset "utf-8"
+    -- favicon
+    H.link ! A.rel "icon" ! A.type_ "image/svg+xml" ! A.href "/favicon.svg"
     -- load classless pico CSS
     H.link ! A.rel "stylesheet" ! A.type_ "text/css" ! A.href "/pico.css"
     H.style ! A.type_ "text/css" $ H.preEscapedToHtml cssText
-    -- DataTables
+    -- DataTables (served locally, so the pages do not depend on a CDN)
     H.link ! A.rel "stylesheet"
            ! A.type_ "text/css"
-           ! A.href "https://cdn.jsdelivr.net/npm/simple-datatables@10.0/dist/style.css"
-           ! H.customAttribute "integrity" "sha256-8URSbDdnZAN5R2+1U5VKQ+xD8I1krfrjf1ChUjbguEk="
-           ! H.customAttribute "crossorigin" ""
-    H.script ! A.src "https://cdn.jsdelivr.net/npm/simple-datatables@10.0"
-             ! H.customAttribute "integrity" "sha256-x6Cva2xkJFDOJblsizzuGX3Y+ucjav8yEx3sRFmgDYk="
-             ! H.customAttribute "crossorigin" ""
+           ! A.href "/simple-datatables.min.css"
+    H.script ! A.src "/simple-datatables.min.js"
              ! H.customAttribute "defer" ""
              $ ""
     -- custom javascript to trigger DataTables
@@ -221,7 +281,7 @@ archivePage archiveName maybeArchiveSpecURL excludeFromMap plotSamples pacs = do
     H.h1 (H.toMarkup $ "Archive: " <> archiveName)
     if showPlots
       then do
-        samplesJsonScript (dataToJSON plotSamples)
+        plotJSONScripts archiveName plotSamples
         plots
       else do
         showPlotsButton
@@ -262,13 +322,13 @@ archivePage archiveName maybeArchiveSpecURL excludeFromMap plotSamples pacs = do
 packageVersionPage ::
      String -> String -> Maybe Version
   -> [PlotSample]
-  -> String
+  -> String -> Maybe T.Text -> Maybe T.Text
   -> PoseidonPackage -> [PoseidonPackage] -> [JannoRow]
   -> S.ActionM ()
 packageVersionPage
   archiveName pacName pacVersion
   plotSamples
-  bib
+  bib maybeREADME maybeCHANGELOG
   oneVersion allVersions samples = do
   req <- S.request
   queryParams <- S.queryParams
@@ -284,7 +344,7 @@ packageVersionPage
       Just v -> H.h1 (H.toMarkup $ "Package: " <> pacName <> "-" <> showVersion v)
     if showPlots
       then do
-        samplesJsonScript (dataToJSON plotSamples)
+        plotJSONScripts archiveName plotSamples
         plots
         H.br
       else do
@@ -317,6 +377,18 @@ packageVersionPage
       H.details $ do
         H.summary "Bibliography (in bibtex format)"
         H.textarea ! A.rows "15" $ H.toMarkup bib
+      case maybeREADME of
+          Nothing -> mempty
+          Just t -> do
+              H.details $ do
+                H.summary "README"
+                H.textarea ! A.rows "15" $ H.toMarkup t
+      case maybeCHANGELOG of
+          Nothing -> mempty
+          Just t -> do
+              H.details $ do
+                H.summary "CHANGELOG"
+                H.textarea ! A.rows "15" $ H.toMarkup t
     -- download button
     H.div ! A.style "float: right; text-align: right;" $ do
       case pacVersion of
@@ -350,7 +422,7 @@ samplePage plotSample row = do
   let hashMap = toNamedRecord row
   S.html $ renderMarkup $ explorerPage urlPath plotHeader $ do
     H.h1 (H.toMarkup $ "Sample: " <> show (jPoseidonID row))
-    samplesJsonScript (dataToJSON [plotSample])
+    plotJSONScripts (mmArchiveName plotSample) [plotSample]
     plots
     H.div $ H.table $ do
       H.tr $ do
