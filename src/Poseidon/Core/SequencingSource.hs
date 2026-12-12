@@ -24,6 +24,7 @@ import qualified Control.Monad.Writer           as W
 import           Data.Bifunctor                 (second)
 import qualified Data.ByteString.Char8          as Bchs
 import qualified Data.ByteString.Lazy.Char8     as Bch
+import           Data.Containers.ListUtils      (nubOrd)
 import qualified Data.Csv                       as Csv
 import           Data.Either                    (lefts, rights)
 import qualified Data.HashMap.Strict            as HM
@@ -296,7 +297,7 @@ warnSeqSourceConsistency seqSourcePath xs = do
 checkRunsUnique :: SeqSourceRows -> Bool
 checkRunsUnique (SeqSourceRows rows) =
     let justRunAccessions = mapMaybe sRunAccession rows
-    in justRunAccessions == nub justRunAccessions
+    in justRunAccessions == nubOrd justRunAccessions
 
 checkAtLeastOnePoseidonID :: SeqSourceRows -> Bool
 checkAtLeastOnePoseidonID (SeqSourceRows rows) =

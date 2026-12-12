@@ -40,6 +40,7 @@ import           Data.Bifunctor                       (second)
 import qualified Data.ByteString                      as B
 import qualified Data.ByteString.Char8                as Bchs
 import qualified Data.ByteString.Lazy.Char8           as Bch
+import           Data.Containers.ListUtils            (nubOrd)
 import qualified Data.Csv                             as Csv
 import           Data.Either                          (lefts, rights)
 import qualified Data.HashMap.Strict                  as HM
@@ -534,7 +535,7 @@ checkJannoConsistency jannoPath xs
     | otherwise = Right xs
 
 checkIndividualUnique :: JannoRows -> Bool
-checkIndividualUnique (JannoRows rows) = length rows == length (nub $ map jPoseidonID rows)
+checkIndividualUnique (JannoRows rows) = length rows == length (nubOrd $ map jPoseidonID rows)
 
 -- Row-wise .janno consistency checks
 
