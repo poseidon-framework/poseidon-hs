@@ -29,7 +29,8 @@ module Poseidon.Core.Utils (
     Env(..),
     uniquePO, uniqueRO,
     showParsecErr,
-    ErrorLength(..)
+    ErrorLength(..),
+    readUtf8TextSafe
 ) where
 
 import           Paths_poseidon_hs      (version)
@@ -38,7 +39,8 @@ import           Colog                  (HasLog (..), LogAction (..), Message,
                                          Msg (..), Severity (..), cfilter,
                                          cmapM, logTextStderr, msgSeverity,
                                          msgText, showSeverity)
-import           Control.Exception      (Exception (..), evaluate, throwIO)
+import           Control.Exception      (Exception (..), IOException, evaluate,
+                                         throwIO, try)
 import           Control.Exception.Base (SomeException)
 import           Control.Monad          (unless, when)
 import           Control.Monad.Catch    (throwM)
@@ -52,6 +54,8 @@ import qualified Data.ByteString.Lazy   as BL
 import           Data.List              (isSuffixOf)
 import qualified Data.Set               as Set
 import           Data.Text              (Text, pack)
+import qualified Data.Text              as T
+import qualified Data.Text.Encoding     as TE
 import           Data.Time              (defaultTimeLocale, formatTime,
                                          getCurrentTime, utcToLocalZonedTime)
 import           Data.Version           (showVersion)
@@ -284,6 +288,25 @@ renderPoseidonException (PoseidonGitException p s) =
     "Failed to load .git directory in " ++ p ++ ": " ++ s
 renderPoseidonException PoseidonCantPreserveException =
     "Can't use --preserve if there is more than one relevant source package."
+
+-- helper function to read a UTF-8 encoded file
+readUtf8TextSafe :: FilePath -> PoseidonIO (Maybe T.Text)
+readUtf8TextSafe fn = do
+    readResult <- liftIO (try (BS.readFile fn) :: IO (Either IOException BS.ByteString))
+    case readResult of
+        Left ioErr -> do
+            logWarning $
+                "Could not read text file " ++ fn ++ ": " ++ displayException ioErr
+            pure Nothing
+        Right bytes ->
+            case TE.decodeUtf8' bytes of
+                Left encodingErr -> do
+                    logWarning $
+                        "Could not decode text file " ++ fn ++
+                        " as UTF-8: " ++ show encodingErr
+                    pure Nothing
+                Right text ->
+                    pure (Just text)
 
 -- helper function to check if a file exists
 checkFile :: FilePath -> Maybe String -> PoseidonIO ()
