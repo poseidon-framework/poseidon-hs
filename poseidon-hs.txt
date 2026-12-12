@@ -8,7 +8,7 @@
 --   databases, a modular system for storing genotype data from thousands
 --   of individuals.
 @package poseidon-hs
-@version 2.3.1.0
+@version 2.3.2.0
 
 module Poseidon.Analysis.Generator.Types
 data IndConcrete
@@ -1064,6 +1064,9 @@ instance Poseidon.Core.ColumnTypesUtils.FromFieldVersioned Poseidon.Core.ColumnT
 
 module Poseidon.Core.ServerStylesheet
 picocssBS :: ByteString
+faviconSVGBS :: ByteString
+simpleDatatablesJSBS :: ByteString
+simpleDatatablesCSSBS :: ByteString
 htmlApiTableBS :: ByteString
 htmlApiPlotsBS :: ByteString
 cssText :: Text
@@ -1218,6 +1221,7 @@ showParsecErr :: ParseError -> String
 data ErrorLength
 CharInf :: ErrorLength
 CharCount :: Int -> ErrorLength
+readUtf8TextSafe :: FilePath -> PoseidonIO (Maybe Text)
 instance GHC.Show.Show Poseidon.Core.Utils.TestMode
 instance GHC.Show.Show Poseidon.Core.Utils.LogMode
 instance GHC.Show.Show Poseidon.Core.Utils.ErrorLength
@@ -2045,7 +2049,7 @@ unzipPackage :: FilePath -> FilePath -> IO ()
 module Poseidon.Core.ServerHTML
 mainPage :: [(String, Maybe String, Maybe String, [PoseidonPackage])] -> ActionM ()
 archivePage :: String -> Maybe String -> [String] -> [PlotSample] -> [PoseidonPackage] -> ActionM ()
-packageVersionPage :: String -> String -> Maybe Version -> [PlotSample] -> String -> PoseidonPackage -> [PoseidonPackage] -> [JannoRow] -> ActionM ()
+packageVersionPage :: String -> String -> Maybe Version -> [PlotSample] -> String -> Maybe Text -> Maybe Text -> PoseidonPackage -> [PoseidonPackage] -> [JannoRow] -> ActionM ()
 samplePage :: PlotSample -> JannoRow -> ActionM ()
 data PlotSample
 PlotSample :: Maybe Double -> Maybe Double -> String -> String -> Maybe String -> String -> Maybe Text -> Maybe Int -> Maybe Int -> Maybe Int -> PlotSample
