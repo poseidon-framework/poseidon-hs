@@ -315,9 +315,9 @@ createMinimalJanno xs = JannoRows $ map createMinimalSample xs
 createMinimalSample :: EigenstratIndEntry -> JannoRow
 createMinimalSample (EigenstratIndEntry id_ sex pop) =
     JannoRow {
-          jPoseidonID                   = PoseidonID id_
+          jPoseidonID                   = mkPoseidonID id_
         , jGeneticSex                   = GeneticSex sex
-        , jGroupName                    = ListColumn [GroupName pop]
+        , jGroupName                    = ListColumn [mkGroupName pop]
         , jIndividualID                 = Nothing
         , jSpecies                      = Nothing
         , jAlternativeIDs               = Nothing
@@ -641,6 +641,6 @@ checkArchaeologicalCultureConsistent x =
 jannoRows2EigenstratIndEntries :: JannoRows -> [EigenstratIndEntry]
 jannoRows2EigenstratIndEntries (JannoRows jannoRows) = do -- list monad
     jannoRow <- jannoRows -- looping over jannoRows
-    let GroupName gText = head . getListColumn . jGroupName $ jannoRow
-        PoseidonID id_ = jPoseidonID jannoRow
+    let gText = unGroupName . head . getListColumn . jGroupName $ jannoRow
+        id_ = unPoseidonID (jPoseidonID jannoRow)
     return $ EigenstratIndEntry id_ (sfSex (jGeneticSex jannoRow)) gText
