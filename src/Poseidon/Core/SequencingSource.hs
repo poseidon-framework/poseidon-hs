@@ -1,3 +1,4 @@
+{-# LANGUAGE DeriveAnyClass      #-}
 {-# LANGUAGE DeriveGeneric       #-}
 {-# LANGUAGE OverloadedStrings   #-}
 {-# LANGUAGE ScopedTypeVariables #-}
@@ -13,7 +14,8 @@ import           Poseidon.Core.ColumnTypesSSF
 import           Poseidon.Core.ColumnTypesUtils
 import           Poseidon.Core.Utils
 
-import           Control.Exception              (throwIO)
+import           Control.DeepSeq                (NFData, force)
+import           Control.Exception              (evaluate, throwIO)
 import           Control.Monad                  (unless, when)
 import qualified Control.Monad                  as OP
 import qualified Control.Monad.Except           as E
@@ -25,7 +27,7 @@ import qualified Data.ByteString.Lazy.Char8     as Bch
 import qualified Data.Csv                       as Csv
 import           Data.Either                    (lefts, rights)
 import qualified Data.HashMap.Strict            as HM
-import           Data.List                      (foldl', nub, sort)
+import           Data.List                      (foldl', nub, sort, (\\))
 import           Data.Maybe                     (catMaybes, isJust, mapMaybe)
 import qualified Data.Vector                    as V
 import           Generics.SOP.TH                (deriveGeneric)
@@ -43,12 +45,12 @@ instance Semigroup SeqSourceRows where
         combineTwoSeqSources :: [SeqSourceRow] -> [SeqSourceRow] -> [SeqSourceRow]
         combineTwoSeqSources seqSource1 seqSource2 =
             let simpleSeqSourceSum = seqSource1 ++ seqSource2
-                toAddColNames = HM.keys (HM.unions (map (getCsvNR . sAdditionalColumns) simpleSeqSourceSum))
-                toAddEmptyCols = HM.fromList (map (\k -> (k, "n/a")) toAddColNames)
-            in map (addEmptyAddColsToSeqSourceRow toAddEmptyCols) simpleSeqSourceSum
-        addEmptyAddColsToSeqSourceRow :: Csv.NamedRecord -> SeqSourceRow -> SeqSourceRow
-        addEmptyAddColsToSeqSourceRow toAdd x =
-            x { sAdditionalColumns = CsvNamedRecord $ fillAddCols toAdd (getCsvNR $ sAdditionalColumns x) }
+                toAddSchema = V.fromList (sort (HM.keys (HM.unions (map (getCsvNR . sAdditionalColumns) simpleSeqSourceSum))))
+                toAddEmptyCols = HM.fromList (map (\k -> (k, "n/a")) (V.toList toAddSchema))
+            in map (addEmptyAddColsToSeqSourceRow toAddSchema toAddEmptyCols) simpleSeqSourceSum
+        addEmptyAddColsToSeqSourceRow :: V.Vector Bchs.ByteString -> Csv.NamedRecord -> SeqSourceRow -> SeqSourceRow
+        addEmptyAddColsToSeqSourceRow toAddSchema toAdd x =
+            x { sAdditionalColumns = compactWithSchema toAddSchema (fillAddCols toAdd (getCsvNR $ sAdditionalColumns x)) }
         fillAddCols :: Csv.NamedRecord -> Csv.NamedRecord -> Csv.NamedRecord
         fillAddCols toAdd cur = HM.union cur (toAdd `HM.difference` cur)
 
@@ -87,7 +89,7 @@ data SeqSourceRow = SeqSourceRow
     , sSubmittedMD5             :: Maybe (ListColumn SSFSubmittedMD5)
     , sAdditionalColumns        :: CsvNamedRecord
     }
-    deriving (Show, Eq, Generic)
+    deriving (Show, Eq, Generic, NFData)
 
 -- deriving with TemplateHaskell necessary for the generics magic
 deriveGeneric ''SeqSourceRow
@@ -135,8 +137,8 @@ seqSourceRefHashMap = HM.fromList $ map (\x -> (x, ())) seqSourceHeader
 
 -- instance Csv.FromNamedRecord SeqSourceRow where
 --     parseNamedRecord m = SeqSourceRow
-parseSeqSourceRowFromNamedRecord :: PoseidonVersion -> [Bchs.ByteString] -> Csv.NamedRecord -> Csv.Parser SeqSourceRow
-parseSeqSourceRowFromNamedRecord pv mandatory m = do
+parseSeqSourceRowFromNamedRecord :: PoseidonVersion -> [Bchs.ByteString] -> V.Vector Bchs.ByteString -> Csv.NamedRecord -> Csv.Parser SeqSourceRow
+parseSeqSourceRowFromNamedRecord pv mandatory addSchema m = do
     mapM_ (checkMandatory m) mandatory
     SeqSourceRow
         <$> filterLookupOptional pv m "poseidon_IDs"
@@ -164,7 +166,7 @@ parseSeqSourceRowFromNamedRecord pv mandatory m = do
         <*> filterLookupOptional pv m "submitted_md5"
         -- beyond that read everything that is not in the set of defined variables
         -- as a separate hashmap
-        <*> pure (CsvNamedRecord (m `HM.difference` seqSourceRefHashMap))
+        <*> pure (compactWithSchema addSchema (m `HM.difference` seqSourceRefHashMap))
 
 instance Csv.ToNamedRecord SeqSourceRow where
     toNamedRecord s = explicitNA $ Csv.namedRecord [
@@ -219,11 +221,16 @@ readSeqSourceFile pv mandatoryCols seqSourcePath = do
     -- create header + individual line combination
         headerOnlyPotentiallyWithQuotes = snd $ head seqSourceFileRowsWithNumberFiltered
         -- removing the quotes like this might cause issues in edge cases
-        headerOnly = Bch.filter (/= '"') headerOnlyPotentiallyWithQuotes
+        -- removing '\r' as well keeps the column names consistent with cassava's
+        -- parsed keys for files with Windows (CRLF) line endings
+        headerOnly = Bch.filter (\c -> c /= '"' && c /= '\r') headerOnlyPotentiallyWithQuotes
         rowsOnly = tail seqSourceFileRowsWithNumberFiltered
         seqSourceFileRowsWithHeader = map (second (\x -> headerOnly <> "\n" <> x)) rowsOnly
+        -- shared schema of additional columns, passed to every row
+        seqSourceColNames = map Bch.toStrict (Bch.split '\t' headerOnly)
+        addSchema = V.fromList (sort (nub seqSourceColNames \\ seqSourceHeader))
     -- read seqSourceFile by rows
-    seqSourceRepresentation <- mapM (readSeqSourceFileRow pv mandatoryCols seqSourcePath) seqSourceFileRowsWithHeader
+    seqSourceRepresentation <- mapM (readSeqSourceFileRow pv mandatoryCols addSchema seqSourcePath) seqSourceFileRowsWithHeader
     -- error case management
     if not (null (lefts seqSourceRepresentation))
     then do
@@ -237,11 +244,12 @@ readSeqSourceFile pv mandatoryCols seqSourcePath = do
 -- | A function to read one row of a seqSourceFile
 readSeqSourceFileRow :: PoseidonVersion
                      -> [Bchs.ByteString]
+                     -> V.Vector Bchs.ByteString
                      -> FilePath
                      -> (Int, Bch.ByteString)
                      -> PoseidonIO (Either PoseidonException SeqSourceRow)
-readSeqSourceFileRow pv mandatoryCols seqSourcePath (lineNumber, row) = do
-    let decoded = Csv.decodeByNameWithP (parseSeqSourceRowFromNamedRecord pv mandatoryCols) decodingOptions row
+readSeqSourceFileRow pv mandatoryCols addSchema seqSourcePath (lineNumber, row) = do
+    let decoded = Csv.decodeByNameWithP (parseSeqSourceRowFromNamedRecord pv mandatoryCols addSchema) decodingOptions row
         simplifiedDecoded = (\(_,rs) -> V.head rs) <$> decoded
     case simplifiedDecoded of
         Left e -> do
@@ -261,7 +269,12 @@ readSeqSourceFileRow pv mandatoryCols seqSourcePath (lineNumber, row) = do
             -- return result
             case errOrSSFRow of
                 Left e  -> return $ Left $ PoseidonFileRowException seqSourcePath renderLocation e
-                Right r -> return $ Right r
+                Right r ->
+                    -- Fully evaluate the row. Otherwise its fields remain lazy thunks that
+                    -- each keep the whole per-row cassava NamedRecord (header keys, raw cells,
+                    -- hash map nodes) alive, which dominates memory when many rows are kept
+                    -- (e.g. in the poseidon server).
+                    Right <$> liftIO (evaluate (force r))
             where
                 renderWarning :: String -> String
                 renderWarning e = "Cross-column anomaly in " ++ seqSourcePath ++ " " ++

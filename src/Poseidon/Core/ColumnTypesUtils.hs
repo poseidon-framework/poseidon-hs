@@ -1,3 +1,4 @@
+{-# LANGUAGE DeriveAnyClass      #-}
 {-# LANGUAGE DeriveGeneric       #-}
 {-# LANGUAGE OverloadedStrings   #-}
 {-# LANGUAGE ScopedTypeVariables #-}
@@ -10,6 +11,7 @@
 
 module Poseidon.Core.ColumnTypesUtils where
 
+import           Control.DeepSeq               (NFData (..))
 import qualified Control.Monad.Except          as E
 import qualified Control.Monad.Writer          as W
 import           Data.ByteString               as S
@@ -18,9 +20,11 @@ import           Data.Char                     (chr, ord)
 import qualified Data.Csv                      as Csv
 import qualified Data.HashMap.Strict           as HM
 import qualified Data.List                     as L
+import           Data.Maybe                    (fromMaybe)
 import qualified Data.Text                     as T
 import qualified Data.Text.Encoding            as T
 import           Data.Typeable                 (Typeable)
+import qualified Data.Vector                   as V
 import           Generics.SOP                  (All, Generic (Code, from),
                                                 HCollapse (hcollapse), I (..),
                                                 K (K), Proxy (..), hcmap, unSOP,
@@ -114,11 +118,27 @@ allEqual :: Eq a => [a] -> Bool
 allEqual [] = True
 allEqual x  = Prelude.length (L.nub x) == 1
 
--- | A datatype to collect additional, unpecified .csv/.tsv file columns (a hashmap in cassava/Data.Csv)
-newtype CsvNamedRecord = CsvNamedRecord Csv.NamedRecord deriving (Show, Eq, G.Generic)
+-- | A datatype to collect additional, unpecified .csv/.tsv file columns.
+-- To keep per-row memory low, the column names (schema) are stored once and
+-- shared by all rows of a file, and each row only stores its cell values
+-- aligned to the schema. 'getCsvNR' materializes the original cassava
+-- 'Csv.NamedRecord' HashMap on demand (e.g. when writing).
+data CsvNamedRecord = CsvNamedRecord
+    { cnrSchema :: !(V.Vector Bchs.ByteString) -- ^ sorted, unique; shared across rows of one file
+    , cnrValues :: !(V.Vector Bchs.ByteString) -- ^ cell values aligned to 'cnrSchema'
+    } deriving (Show, Eq, G.Generic, NFData)
 
 getCsvNR :: CsvNamedRecord -> Csv.NamedRecord
-getCsvNR (CsvNamedRecord x) = x
+getCsvNR (CsvNamedRecord schema vals) =
+    HM.fromList $ Prelude.zip (V.toList schema) (V.toList vals)
+
+compactWithSchema :: V.Vector Bchs.ByteString -> Csv.NamedRecord -> CsvNamedRecord
+compactWithSchema schema m =
+    CsvNamedRecord schema $ V.map (\n -> fromMaybe Bchs.empty (HM.lookup n m)) schema
+
+mkCsvNamedRecord :: Csv.NamedRecord -> CsvNamedRecord
+mkCsvNamedRecord m = compactWithSchema (V.fromList (L.sort (HM.keys m))) m
+
 
 -- helper functions for .csv/.tsv reading
 checkMandatory :: Csv.NamedRecord -> Bchs.ByteString -> Csv.Parser ()
@@ -149,7 +169,7 @@ explicitNA = HM.map (\x -> if Bchs.null x then "n/a" else x)
 
 -- | A general datatype for janno list columns
 newtype ListColumn a = ListColumn {getListColumn :: [a]}
-    deriving (Eq, Ord, G.Generic, Show)
+    deriving (Eq, Ord, G.Generic, Show, NFData)
 
 getMaybeListColumn :: Maybe (ListColumn a) -> [a]
 getMaybeListColumn Nothing  = []

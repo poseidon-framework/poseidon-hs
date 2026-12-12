@@ -1,7 +1,9 @@
-{-# LANGUAGE DeriveGeneric #-}
+{-# LANGUAGE DeriveAnyClass #-}
+{-# LANGUAGE DeriveGeneric  #-}
 
 module Poseidon.Core.AccessionIDs where
 
+import           Control.DeepSeq (NFData (..))
 import qualified Data.Text       as T
 import           GHC.Generics    (Generic)
 import qualified Text.Regex.TDFA as Reg
@@ -16,7 +18,7 @@ data AccessionID =
     | INSDCRun T.Text
     | INSDCAnalysis T.Text
     | OtherID T.Text
-    deriving (Eq, Ord, Generic)
+    deriving (Eq, Ord, Generic, NFData)
 
 instance Show AccessionID where
     show (INSDCProject x)    = T.unpack x

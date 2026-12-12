@@ -1,3 +1,7 @@
+- V 2.3.3.0:
+    - Forced the evaluation of all .janno and .ssf record fields directly after parsing a row, so that the per-row cassava `NamedRecord` machinery can be released by the garbage collector immediately after reading. This reduces the amount of memory retained when many rows are kept alive, in particular in the poseidon server.
+    - Replaced the data type that stores additional, unspecified .janno and .ssf columns to reduce the amount of memory retained after reading. The column names are now stored only once per file and shared by all rows, and each row keeps just its cell values aligned to that shared schema.
+    - `\r` characters are removed from .janno and .ssf header lines upon reading, so that additional columns are read correctly from files with Windows (CRLF) line endings.
 - V 2.3.2.0:
     - Made the README and CHANGELOG files of a package visible on the explorer page of the html API. The package reading process now also checks these files for valid UTF-8 encoding and warns about broken files.
     - Compiled simple-datatables into trident, so that the data tables of the explorer do not have to be downloaded from a CDN any more. The necessary license information was added.
