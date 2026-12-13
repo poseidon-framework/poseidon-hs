@@ -376,22 +376,26 @@ runServer (ServeOptions archBaseDirs port ignoreChecksums certFiles) serverReady
             samplePage maybePlotSample sample
 
         -- popup metadata for a single plot sample, fetched lazily by the
-        -- explorer map (see htmlapi-plots.js)
-        get "/plot-data/:archive_name/:sample" $ do
+        -- explorer map (see htmlapi-plots.js). This is an internal endpoint
+        -- for the explorer pages, not (yet) a documented public API.
+        -- The sample is addressed by its exact package version, so the popup
+        -- always matches the page it is shown on. As with the package and
+        -- sample pages, retired packages are not filtered out here.
+        get "/plot-data/:archive_name/:package_name/:package_version/:sample" $ do
             logRequest logA
-            archiveName <- captureParam "archive_name"
-            sampleName  <- captureParam "sample"
-            spec <- getArchiveSpecByName archiveName archiveStore
-            retiredPacs <- getRetiredPackages spec
-            pacs <- getArchiveContentByName archiveName archiveStore >>= filterRetired retiredPacs
-            let latestPlotSamples = concatMap (prepPlotSamples archiveName) (selectLatest pacs)
-                -- fall back to older versions for samples that are not part of
-                -- the latest packages anymore
-                allPlotSamples    = concatMap (prepPlotSamples archiveName) pacs
-            case filter (\ps -> mmPoseidonID ps == sampleName) latestPlotSamples ++
-                 filter (\ps -> mmPoseidonID ps == sampleName) allPlotSamples of
-                (ps : _) -> json ps
-                [] -> fail $ "Sample " ++ sampleName ++ " not found in archive " ++ archiveName
+            archiveName      <- captureParam "archive_name"
+            pacName          <- captureParam "package_name"
+            pacVersionString <- captureParam "package_version"
+            sampleName       <- captureParam "sample"
+            pacVersionWL <- case parsePackageVersionString pacVersionString of
+                Nothing -> fail $ "Could not parse package version string " ++ pacVersionString
+                Just v -> return v
+            allPacs     <- getArchiveContentByName archiveName archiveStore
+            allVersions <- prepPacVersions pacName allPacs
+            oneVersion  <- prepPacVersion pacVersionWL allVersions
+            sample      <- prepSamples oneVersion >>= prepSample sampleName
+            let pacVersion = showVersion <$> getPacVersion oneVersion
+            json $ toPlotSample archiveName pacName pacVersion sample
 
         -- catch anything else
         notFound $ fail "Unknown request"

@@ -20,7 +20,9 @@ import qualified Data.ByteString.Char8          as BS
 import           Data.Csv                       (ToNamedRecord (..))
 import qualified Data.HashMap.Strict            as HM
 import           Data.List                      (intercalate, sortBy)
+import qualified Data.Map.Strict                as M
 import           Data.Maybe                     (fromJust, fromMaybe, mapMaybe)
+import qualified Data.Set                       as Set
 import qualified Data.Text                      as T
 import qualified Data.Text.Encoding             as T
 import qualified Data.Text.Lazy                 as TL
@@ -94,15 +96,25 @@ plotMapJSON archiveName samples =
         ids = map mmPoseidonID good
         lat = map (roundCoord . fromJust . mmLat) good
         lon = map (roundCoord . fromJust . mmLon) good
+        -- every marker refers to its source package (version) by an index
+        -- into a short list of packages, so the popup request can address
+        -- exactly the sample that is shown on the map
+        pacKeys = map pacKey good
+        pacs = Set.toList (Set.fromList pacKeys)
+        pacIndex = M.fromList (zip pacs [0 :: Int ..])
+        pacIdx = map (pacIndex M.!) pacKeys
     in dataToJSON $ object [
         "archive" .= archiveName,
         "total" .= total,
         "missingCoordinates" .= missing,
+        "packages" .= map (\(n, v) -> object ["name" .= n, "version" .= v]) pacs,
+        "package" .= pacIdx,
         "id" .= ids,
         "lat" .= lat,
         "lon" .= lon
         ]
   where
+    pacKey s = (mmPackageName s, mmPackageVersion s)
     -- approx. 1m precision is plenty for a map pin and keeps the JSON short
     roundCoord :: Double -> Double
     roundCoord x = fromInteger (round (x * 100000)) / 100000

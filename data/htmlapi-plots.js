@@ -99,21 +99,29 @@ function samplePopupHTML(s) {
   lines.push('<b>Archive:</b> ' + s.mmArchiveName);
   lines.push('<b>Location:</b> ' + s.mmLocation);
   lines.push('<b>Age:</b> ' + formatYear(age) + " (" + formatYear(s.mmAgeStart) + " - " + formatYear(s.mmAgeStop) + ")");
-  const packageLink = '<a href="/explorer/' + s.mmArchiveName + '/' + s.mmPackageName + '/' +
-      s.mmPackageVersion + '/' + s.mmPoseidonID +
+  const packageLink = '<a href="/explorer/' + encodeURIComponent(s.mmArchiveName) + '/' +
+      encodeURIComponent(s.mmPackageName) + '/' +
+      encodeURIComponent(s.mmPackageVersion || 'latest') + '/' + encodeURIComponent(s.mmPoseidonID) +
       '" style="text-decoration: underline; cursor: pointer;">Open sample</a>';
   lines.push('<b>' + packageLink + '</b>');
   return lines.join("<br>");
 }
 
 // load the popup metadata for a sample when it gets clicked
-function initialiseSamplePopup(marker, id, archiveName) {
+// (the sample is addressed by archive, package, package version and Poseidon ID)
+function initialiseSamplePopup(marker, id, archiveName, pac) {
   let loaded = false;
   marker.on('click', function () {
     if (loaded) return;
     loaded = true;
-    fetch('/plot-data/' + encodeURIComponent(archiveName) + '/' + encodeURIComponent(id))
-      .then(res => res.json())
+    fetch('/plot-data/' + encodeURIComponent(archiveName) + '/' +
+          encodeURIComponent(pac.name) + '/' +
+          encodeURIComponent(pac.version || 'latest') + '/' +
+          encodeURIComponent(id))
+      .then(res => {
+        if (!res.ok) throw new Error(res.status);
+        return res.json();
+      })
       .then(s => {
         marker.bindPopup(samplePopupHTML(s)).openPopup();
       })
@@ -298,6 +306,8 @@ async function initialisePlots() {
       const lats = mapData.lat;
       const lons = mapData.lon;
       const ids = mapData.id;
+      const pacs = mapData.packages;
+      const pacIdx = mapData.package;
       for (var i = 0; i < lats.length; i++) {
           // markers are cheap; their expensive popup metadata is loaded on demand
           const marker = L.marker([lats[i], lons[i]])
@@ -307,7 +317,7 @@ async function initialisePlots() {
                   opacity: 1,
                   className: 'poseidon-tooltip'
               });
-          initialiseSamplePopup(marker, ids[i], mapData.archive);
+          initialiseSamplePopup(marker, ids[i], mapData.archive, pacs[pacIdx[i]]);
           marker.addTo(markers);
       }
       mymap.addLayer(markers);
