@@ -122,13 +122,13 @@ matchWithOptionalStrip maybeRegex id1 id2 =
 
 mergeRow :: CounterCopied -> JannoRow -> JannoRow -> CoalesceJannoColumnSpec -> Bool -> String -> String -> PoseidonIO JannoRow
 mergeRow cp targetRow sourceRow fields overwrite sKey tKey = do
-    let sourceKeys        = HM.keys sourceRowRecord
-        sourceKeysDesired = determineDesiredSourceKeys sourceKeys fields
+    let sourceKeys         = HM.keys sourceRowRecord
+        sourceKeysDesired  = determineDesiredSourceKeys sourceKeys fields
         -- fill in the target row with dummy values for desired fields that might not be present yet
-        targetComplete    = HM.union targetRowRecord (HM.fromList $ map (, BSC.empty) sourceKeysDesired)
-        newRowRecord      = HM.mapWithKey fillFromSource targetComplete
-        addSchema         = V.fromList (sort (HM.keys newRowRecord \\ jannoHeader))
-        parseResult       = Csv.runParser . parseJannoRowFromNamedRecord latestPoseidonVersion [] addSchema $ newRowRecord
+        targetComplete     = HM.union targetRowRecord (HM.fromList $ map (, BSC.empty) sourceKeysDesired)
+        newRowRecord       = HM.mapWithKey fillFromSource targetComplete
+        additionalColNames = V.fromList (sort (HM.keys newRowRecord \\ jannoHeader))
+        parseResult        = Csv.runParser . parseJannoRowFromNamedRecord latestPoseidonVersion [] additionalColNames $ newRowRecord
     logInfo $ "matched target " ++ BSC.unpack (targetComplete  HM.! BSC.pack tKey) ++
               " with source "   ++ BSC.unpack (sourceRowRecord HM.! BSC.pack sKey)
     case parseResult of

@@ -67,12 +67,12 @@ instance Semigroup JannoRows where
         combineTwoJannos :: [JannoRow] -> [JannoRow] -> [JannoRow]
         combineTwoJannos janno1 janno2 =
             let simpleJannoSum = janno1 ++ janno2
-                toAddSchema = V.fromList (sort (HM.keys (HM.unions (map (getCsvNR . jAdditionalColumns) simpleJannoSum))))
-                toAddEmptyCols = HM.fromList (map (\k -> (k, "n/a")) (V.toList toAddSchema))
-            in map (addEmptyAddColsToJannoRow toAddSchema toAddEmptyCols) simpleJannoSum
+                mergedAdditionalColNames = V.fromList (sort (HM.keys (HM.unions (map (getCsvNR . jAdditionalColumns) simpleJannoSum))))
+                toAddEmptyCols = HM.fromList (map (\k -> (k, "n/a")) (V.toList mergedAdditionalColNames))
+            in map (addEmptyAddColsToJannoRow mergedAdditionalColNames toAddEmptyCols) simpleJannoSum
         addEmptyAddColsToJannoRow :: V.Vector Bchs.ByteString -> Csv.NamedRecord -> JannoRow -> JannoRow
-        addEmptyAddColsToJannoRow toAddSchema toAdd x =
-            x { jAdditionalColumns = compactWithSchema toAddSchema (fillAddCols toAdd (getCsvNR $ jAdditionalColumns x)) }
+        addEmptyAddColsToJannoRow mergedAdditionalColNames toAdd x =
+            x { jAdditionalColumns = compactWithSchema mergedAdditionalColNames (fillAddCols toAdd (getCsvNR $ jAdditionalColumns x)) }
         fillAddCols :: Csv.NamedRecord -> Csv.NamedRecord -> Csv.NamedRecord
         fillAddCols toAdd cur = HM.union cur (toAdd `HM.difference` cur)
 
@@ -191,7 +191,7 @@ jannoRefHashMap = HM.fromList $ map (\x -> (x, ())) jannoHeader
 -- instance Csv.FromNamedRecord JannoRow where
 --     parseNamedRecord m = JannoRow
 parseJannoRowFromNamedRecord :: PoseidonVersion -> [Bchs.ByteString] -> V.Vector Bchs.ByteString -> Csv.NamedRecord -> Csv.Parser JannoRow
-parseJannoRowFromNamedRecord pv mandatory addSchema m = do
+parseJannoRowFromNamedRecord pv mandatory additionalColNames m = do
     mapM_ (checkMandatory m) mandatory
     JannoRow
         <$> filterLookup         pv m "Poseidon_ID"
@@ -248,7 +248,7 @@ parseJannoRowFromNamedRecord pv mandatory addSchema m = do
         <*> filterLookupOptional pv m "Keywords"
         -- beyond that read everything that is not in the set of defined variables
         -- as a separate hashmap
-        <*> pure (compactWithSchema addSchema (m `HM.difference` jannoRefHashMap))
+        <*> pure (compactWithSchema additionalColNames (m `HM.difference` jannoRefHashMap))
 
 instance Csv.ToNamedRecord JannoRow where
     toNamedRecord j = explicitNA $ Csv.namedRecord [
@@ -445,7 +445,7 @@ readJannoFile pv mandatoryCols jannoPath = do
         missing_columns = map Bchs.unpack $ jannoHeader \\ jannoColNames
         additional_columns = map Bchs.unpack $ jannoColNames \\ jannoHeader
         -- shared schema of additional columns, passed to every row
-        addSchema = V.fromList (sort (nub jannoColNames \\ jannoHeader))
+        additionalColNames = V.fromList (sort (nub jannoColNames \\ jannoHeader))
     --unless (null missing_columns) $ do
     --    logDebug ("Missing standard columns: " ++ intercalate ", " missing_columns)
     unless (null additional_columns) $ do
@@ -459,7 +459,7 @@ readJannoFile pv mandatoryCols jannoPath = do
                       jannoPath ++
                       ": The Source_Tissue column was replaced by Source_Material in Poseidon v3.0.0.")
     -- load janno by rows
-    jannoRepresentation <- mapM (readJannoFileRow pv mandatoryCols addSchema jannoPath) jannoFileRowsWithHeader
+    jannoRepresentation <- mapM (readJannoFileRow pv mandatoryCols additionalColNames jannoPath) jannoFileRowsWithHeader
     -- error case management
     if not (null (lefts jannoRepresentation))
     then do
@@ -492,8 +492,8 @@ readJannoFileRow :: PoseidonVersion
                  -> FilePath
                  -> (Int, Bch.ByteString)
                  -> PoseidonIO (Either PoseidonException JannoRow)
-readJannoFileRow pv mandatoryCols addSchema jannoPath (lineNumber, row) = do
-    let decoded = Csv.decodeByNameWithP (parseJannoRowFromNamedRecord pv mandatoryCols addSchema) decodingOptions row
+readJannoFileRow pv mandatoryCols additionalColNames jannoPath (lineNumber, row) = do
+    let decoded = Csv.decodeByNameWithP (parseJannoRowFromNamedRecord pv mandatoryCols additionalColNames) decodingOptions row
         simplifiedDecoded = (\(_,rs) -> V.head rs) <$> decoded
     case simplifiedDecoded of
         Left e -> do

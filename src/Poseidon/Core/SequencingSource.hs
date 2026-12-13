@@ -46,12 +46,12 @@ instance Semigroup SeqSourceRows where
         combineTwoSeqSources :: [SeqSourceRow] -> [SeqSourceRow] -> [SeqSourceRow]
         combineTwoSeqSources seqSource1 seqSource2 =
             let simpleSeqSourceSum = seqSource1 ++ seqSource2
-                toAddSchema = V.fromList (sort (HM.keys (HM.unions (map (getCsvNR . sAdditionalColumns) simpleSeqSourceSum))))
-                toAddEmptyCols = HM.fromList (map (\k -> (k, "n/a")) (V.toList toAddSchema))
-            in map (addEmptyAddColsToSeqSourceRow toAddSchema toAddEmptyCols) simpleSeqSourceSum
+                mergedAdditionalColNames = V.fromList (sort (HM.keys (HM.unions (map (getCsvNR . sAdditionalColumns) simpleSeqSourceSum))))
+                toAddEmptyCols = HM.fromList (map (\k -> (k, "n/a")) (V.toList mergedAdditionalColNames))
+            in map (addEmptyAddColsToSeqSourceRow mergedAdditionalColNames toAddEmptyCols) simpleSeqSourceSum
         addEmptyAddColsToSeqSourceRow :: V.Vector Bchs.ByteString -> Csv.NamedRecord -> SeqSourceRow -> SeqSourceRow
-        addEmptyAddColsToSeqSourceRow toAddSchema toAdd x =
-            x { sAdditionalColumns = compactWithSchema toAddSchema (fillAddCols toAdd (getCsvNR $ sAdditionalColumns x)) }
+        addEmptyAddColsToSeqSourceRow mergedAdditionalColNames toAdd x =
+            x { sAdditionalColumns = compactWithSchema mergedAdditionalColNames (fillAddCols toAdd (getCsvNR $ sAdditionalColumns x)) }
         fillAddCols :: Csv.NamedRecord -> Csv.NamedRecord -> Csv.NamedRecord
         fillAddCols toAdd cur = HM.union cur (toAdd `HM.difference` cur)
 
@@ -139,7 +139,7 @@ seqSourceRefHashMap = HM.fromList $ map (\x -> (x, ())) seqSourceHeader
 -- instance Csv.FromNamedRecord SeqSourceRow where
 --     parseNamedRecord m = SeqSourceRow
 parseSeqSourceRowFromNamedRecord :: PoseidonVersion -> [Bchs.ByteString] -> V.Vector Bchs.ByteString -> Csv.NamedRecord -> Csv.Parser SeqSourceRow
-parseSeqSourceRowFromNamedRecord pv mandatory addSchema m = do
+parseSeqSourceRowFromNamedRecord pv mandatory additionalColNames m = do
     mapM_ (checkMandatory m) mandatory
     SeqSourceRow
         <$> filterLookupOptional pv m "poseidon_IDs"
@@ -167,7 +167,7 @@ parseSeqSourceRowFromNamedRecord pv mandatory addSchema m = do
         <*> filterLookupOptional pv m "submitted_md5"
         -- beyond that read everything that is not in the set of defined variables
         -- as a separate hashmap
-        <*> pure (compactWithSchema addSchema (m `HM.difference` seqSourceRefHashMap))
+        <*> pure (compactWithSchema additionalColNames (m `HM.difference` seqSourceRefHashMap))
 
 instance Csv.ToNamedRecord SeqSourceRow where
     toNamedRecord s = explicitNA $ Csv.namedRecord [
@@ -229,9 +229,9 @@ readSeqSourceFile pv mandatoryCols seqSourcePath = do
         seqSourceFileRowsWithHeader = map (second (\x -> headerOnly <> "\n" <> x)) rowsOnly
         -- shared schema of additional columns, passed to every row
         seqSourceColNames = map Bch.toStrict (Bch.split '\t' headerOnly)
-        addSchema = V.fromList (sort (nub seqSourceColNames \\ seqSourceHeader))
+        additionalColNames = V.fromList (sort (nub seqSourceColNames \\ seqSourceHeader))
     -- read seqSourceFile by rows
-    seqSourceRepresentation <- mapM (readSeqSourceFileRow pv mandatoryCols addSchema seqSourcePath) seqSourceFileRowsWithHeader
+    seqSourceRepresentation <- mapM (readSeqSourceFileRow pv mandatoryCols additionalColNames seqSourcePath) seqSourceFileRowsWithHeader
     -- error case management
     if not (null (lefts seqSourceRepresentation))
     then do
@@ -249,8 +249,8 @@ readSeqSourceFileRow :: PoseidonVersion
                      -> FilePath
                      -> (Int, Bch.ByteString)
                      -> PoseidonIO (Either PoseidonException SeqSourceRow)
-readSeqSourceFileRow pv mandatoryCols addSchema seqSourcePath (lineNumber, row) = do
-    let decoded = Csv.decodeByNameWithP (parseSeqSourceRowFromNamedRecord pv mandatoryCols addSchema) decodingOptions row
+readSeqSourceFileRow pv mandatoryCols additionalColNames seqSourcePath (lineNumber, row) = do
+    let decoded = Csv.decodeByNameWithP (parseSeqSourceRowFromNamedRecord pv mandatoryCols additionalColNames) decodingOptions row
         simplifiedDecoded = (\(_,rs) -> V.head rs) <$> decoded
     case simplifiedDecoded of
         Left e -> do
