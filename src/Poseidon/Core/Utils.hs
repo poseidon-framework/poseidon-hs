@@ -14,7 +14,7 @@ module Poseidon.Core.Utils (
     checkFile,
     checkLineEnding,
     checkLineEndingIfNotZipped,
-    getChecksum,
+    getChecksum, getChk,
     logWarning,
     logInfo,
     logDebug,
@@ -29,7 +29,8 @@ module Poseidon.Core.Utils (
     Env(..),
     uniquePO, uniqueRO,
     showParsecErr,
-    ErrorLength(..)
+    ErrorLength(..),
+    readUtf8TextSafe
 ) where
 
 import           Paths_poseidon_hs      (version)
@@ -38,18 +39,23 @@ import           Colog                  (HasLog (..), LogAction (..), Message,
                                          Msg (..), Severity (..), cfilter,
                                          cmapM, logTextStderr, msgSeverity,
                                          msgText, showSeverity)
-import           Control.Exception      (Exception (..), throwIO)
+import           Control.Exception      (Exception (..), IOException, evaluate,
+                                         throwIO, try)
 import           Control.Exception.Base (SomeException)
 import           Control.Monad          (unless, when)
 import           Control.Monad.Catch    (throwM)
 import           Control.Monad.IO.Class (MonadIO, liftIO)
 import           Control.Monad.Reader   (ReaderT, asks, runReaderT)
+import           Crypto.Hash.MD5        as MD5
 import qualified Data.ByteString        as BS
-import qualified Data.ByteString.Lazy   as LB
-import           Data.Digest.Pure.MD5   (md5)
+import           Data.ByteString.Base16 as B16
+import qualified Data.ByteString.Char8  as B8
+import qualified Data.ByteString.Lazy   as BL
 import           Data.List              (isSuffixOf)
 import qualified Data.Set               as Set
 import           Data.Text              (Text, pack)
+import qualified Data.Text              as T
+import qualified Data.Text.Encoding     as TE
 import           Data.Time              (defaultTimeLocale, formatTime,
                                          getCurrentTime, utcToLocalZonedTime)
 import           Data.Version           (showVersion)
@@ -283,6 +289,25 @@ renderPoseidonException (PoseidonGitException p s) =
 renderPoseidonException PoseidonCantPreserveException =
     "Can't use --preserve if there is more than one relevant source package."
 
+-- helper function to read a UTF-8 encoded file
+readUtf8TextSafe :: FilePath -> PoseidonIO (Maybe T.Text)
+readUtf8TextSafe fn = do
+    readResult <- liftIO (try (BS.readFile fn) :: IO (Either IOException BS.ByteString))
+    case readResult of
+        Left ioErr -> do
+            logWarning $
+                "Could not read text file " ++ fn ++ ": " ++ displayException ioErr
+            pure Nothing
+        Right bytes ->
+            case TE.decodeUtf8' bytes of
+                Left encodingErr -> do
+                    logWarning $
+                        "Could not decode text file " ++ fn ++
+                        " as UTF-8: " ++ show encodingErr
+                    pure Nothing
+                Right text ->
+                    pure (Just text)
+
 -- helper function to check if a file exists
 checkFile :: FilePath -> Maybe String -> PoseidonIO ()
 checkFile fn maybeChkSum = do
@@ -297,11 +322,14 @@ checkFile fn maybeChkSum = do
                 when (fnChkSum /= chkSum) $ throwM (PoseidonFileChecksumException fn)
 
 -- helper functions to get the checksum of a file
+getChk :: (MonadIO m) => FilePath -> m String
+getChk = liftIO . getChecksum
 getChecksum :: FilePath -> IO String
-getChecksum f = do
-    fileContent <- LB.readFile f
-    let md5Digest = md5 fileContent
-    return $ show md5Digest
+getChecksum f =
+    withBinaryFile f ReadMode $ \h -> do
+        contents <- BL.hGetContents h
+        digest <- evaluate (MD5.hashlazy contents)
+        pure $ B8.unpack $ B16.encode digest
 
 -- helper function to check line endings of text files
 -- only considers the first line:

@@ -1,3 +1,19 @@
+- V 2.3.2.0:
+    - Made the README and CHANGELOG files of a package visible on the explorer page of the html API. The package reading process now also checks these files for valid UTF-8 encoding and warns about broken files.
+    - Compiled simple-datatables into trident, so that the data tables of the explorer do not have to be downloaded from a CDN any more.
+    - Made the loading of external JavaScript libraries on the explorer pages more clever.
+    - Added a favicon for the explorer, which is served under `/favicon.svg`.
+    - Enlarged the cluster circles of the leaflet map, so that sample counts with five digits fit on one line.
+    - Reduced the size of the plot data embedded in the explorer pages: The map and the timeline now receive minimal JSON blobs, and the full per-sample metadata for the map popups is now fetched on demand from a new `/plot-data` endpoint when a marker is clicked.
+- V 2.3.1.0:
+    - Added CLI options for `modify` that allow to add `referenceGenomeAssembly` and `referenceGenomeAssemblyURL`.
+    - Added another CLI option `--addJanno` for `modify` that allows to create a .janno file if non exists yet. This triggered some refactoring in Modify.hs, with a new helper `updateJanno` that handles all .janno-related logic.
+- V 2.3.0.1:
+    - Updated to sequence-formats-1.12.1.0, which greatly improves error messages for binary files (both gzipped files and bed files).
+    - block-wise zip files are now correctly handled.
+ V 2.3.0.0:
+    - Split the functionality of `rectify` into a new subcommand `modify` that mirrors the former `rectify`, and a new `rectify` that just adds and adjusts checksums and increments version numbers to make recently changed package pass validation again.
+    - Added an option `--updateNrSNPs` to `modify` to count the number of non-missing SNPs and add the count to the respective .janno column.
 - V 2.2.3.0:
     - Added basic DOI validation to `readBibTeXFile`: A warning now reports devitations from a general regex pattern.
 - V 2.2.2.2:

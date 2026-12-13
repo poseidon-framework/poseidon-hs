@@ -31,11 +31,12 @@ import qualified Data.Text                        as T
 import           Data.Time                        (NominalDiffTime, UTCTime,
                                                    diffUTCTime, getCurrentTime)
 import qualified Data.Vector                      as V
+import qualified Data.Vector.Unboxed.Mutable      as VUM
 import           Data.Version                     (showVersion)
 import           Pipes                            (Consumer, Pipe, Producer,
                                                    cat, for, yield, (>->))
 import qualified Pipes.Prelude                    as P
-import           Pipes.Safe                       (MonadSafe, runSafeT)
+import           Pipes.Safe                       (MonadSafe, SafeT, runSafeT)
 import           SequenceFormats.Eigenstrat       (EigenstratIndEntry (..),
                                                    EigenstratSnpEntry (..),
                                                    GenoEntry (..), GenoLine,
@@ -45,6 +46,7 @@ import           SequenceFormats.Eigenstrat       (EigenstratIndEntry (..),
 import           SequenceFormats.FreqSum          (FreqSumEntry (..))
 import           SequenceFormats.Plink            (plinkFam2EigenstratInd,
                                                    readFamFile, readPlink)
+import           SequenceFormats.Utils            (unChrom)
 import           SequenceFormats.VCF              (VCFentry (..),
                                                    VCFheader (..),
                                                    readVCFfromFile,
@@ -65,6 +67,7 @@ data GenotypeDataSpec = GenotypeDataSpec {
     genotypeFileSpec        :: GenotypeFileSpec,
     genotypeSnpSet          :: Maybe SNPSetSpec,
     genotypeRefAssemblyName :: Maybe String,
+    -- TODO: Introduce a type/constructor here that ensures that this is indeed a URL
     genotypeRefAssemblyURL  :: Maybe String
 } deriving (Show, Eq)
 
@@ -283,20 +286,24 @@ vcf2eigenstratPipe :: (MonadThrow m) => Pipe VCFentry (EigenstratSnpEntry, GenoL
 vcf2eigenstratPipe = for cat $ \vcfEntry -> do
     -- freqSum is a useful intermediate format.
     -- vcfToFreqSumEntry already does a bunch of checks of the VCF data.
-    (FreqSumEntry chrom pos snpId_ geneticPos ref alt alleleCounts) <- vcfToFreqSumEntry vcfEntry
-    let eigenstratSnpEntry = EigenstratSnpEntry chrom pos (fromMaybe 0.0 geneticPos) (fromMaybe "" snpId_) ref alt
-    genoLine <- V.fromList <$> forM alleleCounts (\dosage -> do
-        case dosage of
-            Nothing     -> return Missing
-            Just (0, 1) -> return HomRef
-            Just (1, 1) -> return HomAlt
-            Just (0, 2) -> return HomRef
-            Just (1, 2) -> return Het
-            Just (2, 2) -> return HomAlt
-            _ -> throwM . PoseidonGenotypeException $
-                "illegal dosage in VCF file! Make sure genotypes in your VCF \
-                \file are biallelic and either haploid or diploid")
-    yield (eigenstratSnpEntry, genoLine)
+    mFreqSumEntry <- vcfToFreqSumEntry vcfEntry
+    case mFreqSumEntry of
+        Just (FreqSumEntry chrom pos snpId_ geneticPos ref alt alleleCounts) -> do
+            let snpId' = fromMaybe (unChrom chrom <> "_" <> B.pack (show pos)) snpId_
+            let eigenstratSnpEntry = EigenstratSnpEntry chrom pos (fromMaybe 0.0 geneticPos) snpId' ref alt
+            genoLine <- V.fromList <$> forM alleleCounts (\dosage -> do
+                case dosage of
+                    Nothing     -> return Missing
+                    Just (0, 1) -> return HomRef
+                    Just (1, 1) -> return HomAlt
+                    Just (0, 2) -> return HomRef
+                    Just (1, 2) -> return Het
+                    Just (2, 2) -> return HomAlt
+                    _ -> throwM . PoseidonGenotypeException $
+                        "illegal dosage in VCF file! Make sure genotypes in your VCF \
+                        \file are biallelic and either haploid or diploid")
+            yield (eigenstratSnpEntry, genoLine)
+        Nothing -> return ()
 
 joinEntries :: [Int] -> [String] -> Bool -> [Maybe (EigenstratSnpEntry, GenoLine)] -> Either String (Maybe (EigenstratSnpEntry, GenoLine))
 joinEntries _      _        _           [onePac] = Right onePac -- if we only have one package, we can skip the whole consensus and recoding step.
@@ -517,3 +524,15 @@ createVCFentry logA jannoRows (EigenstratSnpEntry chrom pos _ id_ ref alt, genoL
     sampleNames = map jPoseidonID jannoRows
     genoEntries = V.toList genoLine
     ploidyList = map jGenotypePloidy jannoRows
+
+sumNonMissingSNPs :: VUM.IOVector Int -> (EigenstratSnpEntry, GenoLine) -> SafeT IO (VUM.IOVector Int)
+sumNonMissingSNPs accumulator (_, geno) = do
+    forM_ (zip (V.toList geno) [0..]) $ \(g, i) -> do
+        let x = nonMissingToInt g
+        VUM.modify accumulator (+x) i
+    return accumulator
+  where
+    nonMissingToInt :: GenoEntry -> Int
+    nonMissingToInt x
+        | x == Missing = 0
+        | otherwise = 1
