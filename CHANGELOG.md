@@ -1,3 +1,9 @@
+- V 2.3.3.0:
+    - Memory and performance improvements when handling .janno and .ssf files:
+        - Forced the evaluation of all .janno and .ssf record fields directly after parsing a row, so that cassava's`NamedRecord` machinery can be released by the garbage collector immediately after reading.
+        - Replaced the data type that stores additional, unspecified .janno and .ssf columns. The cell values are now stored as one compact, unpinned byte array per row.
+        - `Poseidon_ID` and `Group_Name` are now stored as unpinned `ShortByteString`s. Many small pinned `ByteString`s kept large blocks of otherwise dead memory alive.
+        - Replaced quadratic list operations (`nub`, `\\`, repeated `elem` scans) in the uniqueness and cross-file consistency checks.
 - V 2.3.2.0:
     - Made the README and CHANGELOG files of a package visible on the explorer page of the html API. The package reading process now also checks these files for valid UTF-8 encoding and warns about broken files.
     - Compiled simple-datatables into trident, so that the data tables of the explorer do not have to be downloaded from a CDN any more.

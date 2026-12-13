@@ -38,11 +38,11 @@ module Poseidon.Core.Package (
 import           Poseidon.Core.BibFile          (BibEntry (..), BibTeX,
                                                  readBibTeXFile)
 import           Poseidon.Core.ColumnTypesJanno (GeneticSex (..),
-                                                 GroupName (..),
                                                  JannoGenotypePloidy (..),
                                                  JannoLibraryBuilt (..),
                                                  JannoPublication (..),
-                                                 JannoUDG (..), PoseidonID (..))
+                                                 JannoUDG (..), PoseidonID,
+                                                 unGroupName, unPoseidonID)
 import           Poseidon.Core.ColumnTypesSSF   (SSFLibraryBuilt (..),
                                                  SSFUDG (..))
 import           Poseidon.Core.ColumnTypesUtils (ListColumn (..),
@@ -105,6 +105,7 @@ import           Data.Aeson                     (FromJSON, ToJSON, object,
 import qualified Data.ByteString                as B
 import qualified Data.ByteString.Char8          as Bchs
 import           Data.Char                      (isSpace)
+import           Data.Containers.ListUtils      (nubOrd)
 import           Data.Csv                       (toNamedRecord)
 import           Data.Either                    (lefts, rights)
 import           Data.Function                  (on)
@@ -112,8 +113,10 @@ import qualified Data.HashMap.Strict            as HM
 import           Data.List                      (elemIndex, group, groupBy,
                                                  intercalate, nub, sort, sortOn,
                                                  (\\))
+import qualified Data.Map.Strict                as M
 import           Data.Maybe                     (catMaybes, fromMaybe,
                                                  isNothing, mapMaybe)
+import qualified Data.Set                       as S
 import qualified Data.Text                      as T
 import qualified Data.Text.Encoding             as TE
 import           Data.Time                      (Day, UTCTime (..),
@@ -685,8 +688,9 @@ checkSeqSourceJannoConsistency pacName (SeqSourceRows sRows) (JannoRows jRows) =
         ss = [(getMaybeListColumn $ sPoseidonID r, sUDG r, sLibraryBuilt r) | r <- sRows]
         checkPoseidonIDOverlap :: PoseidonIO ()
         checkPoseidonIDOverlap = do
-            let flatSeqSourceIDs = nub $ concat $ [a | (a,_,_) <- ss]
-                misMatch = flatSeqSourceIDs \\ [a | (a,_,_) <- js]
+            let flatSeqSourceIDs = nubOrd $ concat $ [a | (a,_,_) <- ss]
+                jannoIDs = S.fromList [a | (a,_,_) <- js]
+                misMatch = filter (`S.notMember` jannoIDs) flatSeqSourceIDs
             unless (null misMatch) $ do
                 logWarning $ "The .ssf file in the package " ++ pacName ++
                     " features Poseidon_IDs that are not in the package: " ++ (intercalate ", " . map show $ misMatch)
@@ -694,11 +698,16 @@ checkSeqSourceJannoConsistency pacName (SeqSourceRows sRows) (JannoRows jRows) =
         checkUDGandLibraryBuiltOverlap = do
             mapM_ checkOneIndividual js
             where
+                -- all .ssf rows for each Poseidon_ID, in .ssf order, to avoid
+                -- scanning the whole .ssf file for every .janno row
+                ssByID :: M.Map PoseidonID [(Maybe SSFUDG, Maybe SSFLibraryBuilt)]
+                ssByID = M.fromListWith (flip (++))
+                    [(i, [(b, c)]) | (a,b,c) <- ss, i <- nubOrd a]
                 checkOneIndividual :: (PoseidonID, Maybe JannoUDG, Maybe JannoLibraryBuilt) -> PoseidonIO ()
                 checkOneIndividual (jannoPoseidonID, jannoUDG, jannoLibraryBuilt) = do
-                    let relevantSeqSourceRows = filter (\(seqSourcePoseidonID,_,_) -> jannoPoseidonID `elem` seqSourcePoseidonID) ss
-                        allSeqSourceUDGs = catMaybes $ [b | (_,b,_) <- relevantSeqSourceRows]
-                        allSeqSourceLibraryBuilts = catMaybes $ [c | (_,_,c) <- relevantSeqSourceRows]
+                    let relevantSeqSourceRows = M.findWithDefault [] jannoPoseidonID ssByID
+                        allSeqSourceUDGs = catMaybes $ [b | (b,_) <- relevantSeqSourceRows]
+                        allSeqSourceLibraryBuilts = catMaybes $ [c | (_,c) <- relevantSeqSourceRows]
                     case jannoUDG of
                         Nothing -> return ()
                         Just j -> unless (all (compareU j) allSeqSourceUDGs) $
@@ -726,9 +735,9 @@ checkSeqSourceJannoConsistency pacName (SeqSourceRows sRows) (JannoRows jRows) =
 checkJannoBibConsistency :: String -> JannoRows -> BibTeX -> IO ()
 checkJannoBibConsistency pacName (JannoRows rows) bibtex = do
     -- Cross-file consistency
-    let literatureInJanno = map show $ nub . concatMap getListColumn . mapMaybe jPublication $ rows
-        literatureInBib = nub $ map bibEntryId bibtex
-        literatureNotInBibButInJanno = literatureInJanno \\ literatureInBib
+    let literatureInJanno = map show $ nubOrd . concatMap getListColumn . mapMaybe jPublication $ rows
+        literatureInBib = S.fromList $ map bibEntryId bibtex
+        literatureNotInBibButInJanno = filter (`S.notMember` literatureInBib) literatureInJanno
     unless (null literatureNotInBibButInJanno) $ throwM $ PoseidonCrossFileConsistencyException pacName $
         "The following papers lack BibTeX entries: " ++
         intercalate ", " literatureNotInBibButInJanno

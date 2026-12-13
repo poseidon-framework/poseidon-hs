@@ -1,3 +1,4 @@
+{-# LANGUAGE DeriveAnyClass    #-}
 {-# LANGUAGE DeriveGeneric     #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TemplateHaskell   #-}
@@ -7,6 +8,7 @@ module Poseidon.Core.ColumnTypesSSF where
 import           Poseidon.Core.AccessionIDs
 import           Poseidon.Core.ColumnTypesUtils
 
+import           Control.DeepSeq                (NFData (..))
 import           Data.Char                      (isHexDigit)
 import qualified Data.Csv                       as Csv
 import qualified Data.Text                      as T
@@ -22,7 +24,7 @@ data SSFUDG =
       SSFMinus
     | SSFHalf
     | SSFPlus
-    deriving (Eq, Ord, Generic, Enum, Bounded)
+    deriving (Eq, Ord, Generic, Enum, Bounded, NFData)
 
 instance Makeable SSFUDG where
     make _ x
@@ -43,7 +45,7 @@ instance FromFieldVersioned SSFUDG where parseFieldVersioned pv = parseTypeCSV p
 data SSFLibraryBuilt =
       SSFDS
     | SSFSS
-    deriving (Eq, Ord, Generic, Enum, Bounded)
+    deriving (Eq, Ord, Generic, Enum, Bounded, NFData)
 
 instance Makeable SSFLibraryBuilt where
     make _ x
@@ -60,7 +62,7 @@ instance FromFieldVersioned SSFLibraryBuilt where parseFieldVersioned pv = parse
 
 -- | A datatype for the sample_accession .ssf column
 newtype SSFAccessionIDSample = SSFAccessionIDSample AccessionID
-    deriving (Eq, Ord, Generic)
+    deriving (Eq, Ord, Generic, NFData)
 
 instance Makeable SSFAccessionIDSample where
     make _ x = do
@@ -80,7 +82,7 @@ instance FromFieldVersioned SSFAccessionIDSample where parseFieldVersioned pv = 
 
 -- | A datatype for the study_accession .ssf column
 newtype SSFAccessionIDStudy = SSFAccessionIDStudy AccessionID
-    deriving (Eq, Ord, Generic)
+    deriving (Eq, Ord, Generic, NFData)
 
 instance Makeable SSFAccessionIDStudy where
     make _ x = do
@@ -100,7 +102,7 @@ instance FromFieldVersioned SSFAccessionIDStudy where parseFieldVersioned pv = p
 
 -- | A datatype for the run_accession .ssf column
 newtype SSFAccessionIDRun = SSFAccessionIDRun AccessionID
-    deriving (Eq, Ord, Generic)
+    deriving (Eq, Ord, Generic, NFData)
 
 instance Makeable SSFAccessionIDRun where
     make _ x = do
@@ -118,16 +120,16 @@ instance Csv.ToField SSFAccessionIDRun where   toField x  = Csv.toField $ show x
 instance FromFieldVersioned SSFAccessionIDRun where parseFieldVersioned pv = parseTypeCSV pv "run_accession"
 
 -- | A datatype for the sample_alias .ssf column
-newtype SSFSampleAlias = SSFSampleAlias T.Text deriving (Eq, Ord)
+newtype SSFSampleAlias = SSFSampleAlias T.Text deriving (Eq, Ord, Generic, NFData)
 $(makeInstances ''SSFSampleAlias "sample_alias")
 
 -- | A datatype for the secondary_sample_accession .ssf column
-newtype SSFSecondarySampleAccession = SSFSecondarySampleAccession T.Text deriving (Eq, Ord)
+newtype SSFSecondarySampleAccession = SSFSecondarySampleAccession T.Text deriving (Eq, Ord, Generic, NFData)
 $(makeInstances ''SSFSecondarySampleAccession "secondary_sample_accession")
 
 -- | A datatype for the first_public .ssf column
 newtype SSFFirstPublicSimpleDate = SSFFirstPublicSimpleDate Day
-    deriving (Eq, Ord, Generic)
+    deriving (Eq, Ord, Generic, NFData)
 
 instance Makeable SSFFirstPublicSimpleDate where
     make _ x = do
@@ -145,7 +147,7 @@ instance FromFieldVersioned SSFFirstPublicSimpleDate where
 
 -- | A datatype for the last_updated .ssf column
 newtype SSFLastUpdatedSimpleDate = SSFLastUpdatedSimpleDate Day
-    deriving (Eq, Ord, Generic)
+    deriving (Eq, Ord, Generic, NFData)
 
 instance Makeable SSFLastUpdatedSimpleDate where
     make _ x = do
@@ -162,32 +164,32 @@ instance FromFieldVersioned SSFLastUpdatedSimpleDate where
     parseFieldVersioned pv = parseTypeCSV pv "last_updated"
 
 -- | A datatype for the instrument_model .ssf column
-newtype SSFInstrumentModel = SSFInstrumentModel T.Text deriving (Eq, Ord)
+newtype SSFInstrumentModel = SSFInstrumentModel T.Text deriving (Eq, Ord, Generic, NFData)
 $(makeInstances ''SSFInstrumentModel "instrument_model")
 
 -- | A datatype for the library_layout .ssf column
-newtype SSFLibraryLayout = SSFLibraryLayout T.Text deriving (Eq, Ord)
+newtype SSFLibraryLayout = SSFLibraryLayout T.Text deriving (Eq, Ord, Generic, NFData)
 $(makeInstances ''SSFLibraryLayout "library_layout")
 
 -- | A datatype for the library_source .ssf column
-newtype SSFLibrarySource = SSFLibrarySource T.Text deriving (Eq, Ord)
+newtype SSFLibrarySource = SSFLibrarySource T.Text deriving (Eq, Ord, Generic, NFData)
 $(makeInstances ''SSFLibrarySource "library_source")
 
 -- | A datatype for the instrument_platform .ssf column
-newtype SSFInstrumentPlatform = SSFInstrumentPlatform T.Text deriving (Eq, Ord)
+newtype SSFInstrumentPlatform = SSFInstrumentPlatform T.Text deriving (Eq, Ord, Generic, NFData)
 $(makeInstances ''SSFInstrumentPlatform "instrument_platform")
 
 -- | A datatype for the library_name .ssf column
-newtype SSFLibraryName = SSFLibraryName T.Text deriving (Eq, Ord)
+newtype SSFLibraryName = SSFLibraryName T.Text deriving (Eq, Ord, Generic, NFData)
 $(makeInstances ''SSFLibraryName "library_name")
 
 -- | A datatype for the library_strategy .ssf column
-newtype SSFLibraryStrategy = SSFLibraryStrategy T.Text deriving (Eq, Ord)
+newtype SSFLibraryStrategy = SSFLibraryStrategy T.Text deriving (Eq, Ord, Generic, NFData)
 $(makeInstances ''SSFLibraryStrategy "library_strategy")
 
 -- | A datatype for the fastq_ftp .ssf column
 newtype SSFFastqFTPURI = SSFFastqFTPURI T.Text
-    deriving (Eq, Ord, Generic)
+    deriving (Eq, Ord, Generic, NFData)
 
 instance Makeable SSFFastqFTPURI where
     make _ x
@@ -201,7 +203,7 @@ instance FromFieldVersioned SSFFastqFTPURI where parseFieldVersioned pv = parseT
 
 -- | A datatype for the fastq_aspera .ssf column
 newtype SSFFastqASPERAURI = SSFFastqASPERAURI T.Text
-    deriving (Eq, Ord, Generic)
+    deriving (Eq, Ord, Generic, NFData)
 
 instance Makeable SSFFastqASPERAURI where
     make _ x
@@ -214,7 +216,7 @@ instance Csv.ToField SSFFastqASPERAURI where toField x = Csv.toField $ show x
 instance FromFieldVersioned SSFFastqASPERAURI where parseFieldVersioned pv = parseTypeCSV pv "fastq_aspera"
 
 -- | A datatype for the fastq_bytes .ssf column
-newtype SSFFastqBytes = SSFFastqBytes Integer deriving (Eq, Ord, Generic)
+newtype SSFFastqBytes = SSFFastqBytes Integer deriving (Eq, Ord, Generic, NFData)
 
 instance Makeable SSFFastqBytes where
     make _ x =
@@ -228,7 +230,7 @@ instance Csv.ToField SSFFastqBytes where   toField (SSFFastqBytes x) = Csv.toFie
 instance FromFieldVersioned SSFFastqBytes where parseFieldVersioned pv = parseTypeCSV pv "fastq_bytes"
 
 -- | A datatype for the fastq_md5 .ssf column
-newtype SSFFastqMD5 = SSFFastqMD5 T.Text deriving (Eq, Ord, Generic)
+newtype SSFFastqMD5 = SSFFastqMD5 T.Text deriving (Eq, Ord, Generic, NFData)
 
 instance Makeable SSFFastqMD5 where
     make _ x
@@ -243,7 +245,7 @@ instance Csv.ToField SSFFastqMD5 where   toField x = Csv.toField $ show x
 instance FromFieldVersioned SSFFastqMD5 where parseFieldVersioned pv = parseTypeCSV pv "fastq_md5"
 
 -- | A datatype for the fastq_bytes .ssf column
-newtype SSFReadCount = SSFReadCount Integer deriving (Eq, Ord, Generic)
+newtype SSFReadCount = SSFReadCount Integer deriving (Eq, Ord, Generic, NFData)
 
 instance Makeable SSFReadCount where
     make _ x =
@@ -264,7 +266,7 @@ instance FromFieldVersioned SSFReadCount where parseFieldVersioned pv = parseTyp
 
 -- | A datatype for the submitted_ftp .ssf column
 newtype SSFSubmittedFTPURI = SSFSubmittedFTPURI T.Text
-    deriving (Eq, Ord, Generic)
+    deriving (Eq, Ord, Generic, NFData)
 
 instance Makeable SSFSubmittedFTPURI where
     make _ x
@@ -277,7 +279,7 @@ instance Csv.ToField SSFSubmittedFTPURI where toField x = Csv.toField $ show x
 instance FromFieldVersioned SSFSubmittedFTPURI where parseFieldVersioned pv = parseTypeCSV pv "submitted_ftp"
 
 -- | A datatype for the submitted_md5 .ssf column
-newtype SSFSubmittedMD5 = SSFSubmittedMD5 T.Text deriving (Eq, Ord, Generic)
+newtype SSFSubmittedMD5 = SSFSubmittedMD5 T.Text deriving (Eq, Ord, Generic, NFData)
 
 instance Makeable SSFSubmittedMD5 where
     make _ x

@@ -29,7 +29,7 @@ jannoTargetRow =
     in  row {
             jCountry = Just $ JannoCountry "Austria",
             jSite = Just $ JannoSite "Vienna",
-            jAdditionalColumns = CsvNamedRecord $ HM.fromList [
+            jAdditionalColumns = mkCsvNamedRecord $ HM.fromList [
                 ("AdditionalColumn2", "C")
             ]
         }
@@ -42,7 +42,7 @@ jannoSourceRow =
             jSite      = Just $ JannoSite "Salzburg",
             jLatitude  = make latestPoseidonVersion "30.0",
             jLongitude = make latestPoseidonVersion "30.0",
-            jAdditionalColumns = CsvNamedRecord $ HM.fromList [
+            jAdditionalColumns = mkCsvNamedRecord $ HM.fromList [
                 ("AdditionalColumn1", "A"),
                 ("AdditionalColumn2", "B")
             ]
@@ -61,9 +61,9 @@ jannoSourceRows =
         row2 = createMinimalSample (EigenstratIndEntry "Ind2" Male "SamplePop")
         row3 = createMinimalSample (EigenstratIndEntry "Ind3" Male "SamplePop")
     in  [
-            row1 {jCountry = Just $ JannoCountry "Austria", jAdditionalColumns = CsvNamedRecord $ HM.fromList [("Poseidon_ID_alt", "Ind1")]},
-            row2 {jCountry = Just $ JannoCountry "Austria", jAdditionalColumns = CsvNamedRecord $ HM.fromList [("Poseidon_ID_alt", "Ind2")]},
-            row3 {jCountry = Just $ JannoCountry "Austria", jAdditionalColumns = CsvNamedRecord $ HM.fromList [("Poseidon_ID_alt", "Ind3_AB")]}]
+            row1 {jCountry = Just $ JannoCountry "Austria", jAdditionalColumns = mkCsvNamedRecord $ HM.fromList [("Poseidon_ID_alt", "Ind1")]},
+            row2 {jCountry = Just $ JannoCountry "Austria", jAdditionalColumns = mkCsvNamedRecord $ HM.fromList [("Poseidon_ID_alt", "Ind2")]},
+            row3 {jCountry = Just $ JannoCountry "Austria", jAdditionalColumns = mkCsvNamedRecord $ HM.fromList [("Poseidon_ID_alt", "Ind3_AB")]}]
 
 testMergeSingleRow :: Spec
 testMergeSingleRow =
@@ -75,7 +75,7 @@ testMergeSingleRow =
             jGroupName merged `shouldBe` ListColumn [GroupName "SamplePop"]
             jLatitude merged  `shouldBe` make latestPoseidonVersion "30.0"
             jLongitude merged `shouldBe` make latestPoseidonVersion "30.0"
-            jAdditionalColumns merged `shouldBe` CsvNamedRecord (HM.fromList [
+            jAdditionalColumns merged `shouldBe` mkCsvNamedRecord (HM.fromList [
                     ("AdditionalColumn1", "A"),
                     ("AdditionalColumn2", "C")
                 ])
@@ -86,7 +86,7 @@ testMergeSingleRow =
             jGroupName merged `shouldBe` ListColumn [GroupName "SamplePop2"]
             jLatitude merged  `shouldBe` make latestPoseidonVersion "30.0"
             jLongitude merged `shouldBe` make latestPoseidonVersion "30.0"
-            jAdditionalColumns merged `shouldBe` CsvNamedRecord (HM.fromList [
+            jAdditionalColumns merged `shouldBe` mkCsvNamedRecord (HM.fromList [
                     ("AdditionalColumn1", "A"),
                     ("AdditionalColumn2", "B")
                 ])
@@ -97,7 +97,7 @@ testMergeSingleRow =
             jGroupName merged `shouldBe` ListColumn [GroupName "SamplePop"]
             jLatitude merged  `shouldBe` make latestPoseidonVersion "30.0"
             jLongitude merged `shouldBe` Nothing
-            jAdditionalColumns merged `shouldBe` CsvNamedRecord (HM.fromList [
+            jAdditionalColumns merged `shouldBe` mkCsvNamedRecord (HM.fromList [
                     ("AdditionalColumn2", "C")
                 ])
         it "should correctly merge with negative field selection and no override" $ do
@@ -107,7 +107,7 @@ testMergeSingleRow =
             jGroupName merged `shouldBe` ListColumn [GroupName "SamplePop"]
             jLatitude merged  `shouldBe` Nothing
             jLongitude merged `shouldBe` make latestPoseidonVersion "30.0"
-            jAdditionalColumns merged `shouldBe` CsvNamedRecord (HM.fromList [
+            jAdditionalColumns merged `shouldBe` mkCsvNamedRecord (HM.fromList [
                     ("AdditionalColumn1", "A"),
                     ("AdditionalColumn2", "C")
                 ])
@@ -118,7 +118,7 @@ testMergeSingleRow =
             jGroupName merged `shouldBe` ListColumn [GroupName "SamplePop2"]
             jLatitude merged  `shouldBe` make latestPoseidonVersion "30.0"
             jLongitude merged `shouldBe` Nothing
-            jAdditionalColumns merged `shouldBe` CsvNamedRecord (HM.fromList [
+            jAdditionalColumns merged `shouldBe` mkCsvNamedRecord (HM.fromList [
                     ("AdditionalColumn2", "C")
                 ])
 

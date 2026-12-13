@@ -1,0 +1,2 @@
+# keep CRLF line endings: this test file checks reading of Windows-style files
+test/testDat/testJannoFiles/crlf_additional_last.janno -text

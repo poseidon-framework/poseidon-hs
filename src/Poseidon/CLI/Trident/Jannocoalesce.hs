@@ -4,7 +4,7 @@
 module Poseidon.CLI.Trident.Jannocoalesce where
 
 import           Poseidon.Core.Janno           (JannoRow (..), JannoRows (..),
-                                                makeJannoHeader,
+                                                jannoHeader, makeJannoHeader,
                                                 parseJannoRowFromNamedRecord,
                                                 readJannoFile, writeJannoFile)
 import           Poseidon.Core.Package         (PackageReadOptions (..),
@@ -24,8 +24,9 @@ import qualified Data.ByteString.Char8         as BSC
 import qualified Data.Csv                      as Csv
 import qualified Data.HashMap.Strict           as HM
 import qualified Data.IORef                    as R
-import           Data.List                     ((\\))
+import           Data.List                     (sort, (\\))
 import           Data.Text                     (pack, replace, unpack)
+import qualified Data.Vector                   as V
 import           System.Directory              (createDirectoryIfMissing)
 import           System.FilePath               (takeDirectory)
 import           Text.Regex.TDFA               ((=~))
@@ -121,12 +122,13 @@ matchWithOptionalStrip maybeRegex id1 id2 =
 
 mergeRow :: CounterCopied -> JannoRow -> JannoRow -> CoalesceJannoColumnSpec -> Bool -> String -> String -> PoseidonIO JannoRow
 mergeRow cp targetRow sourceRow fields overwrite sKey tKey = do
-    let sourceKeys        = HM.keys sourceRowRecord
-        sourceKeysDesired = determineDesiredSourceKeys sourceKeys fields
+    let sourceKeys         = HM.keys sourceRowRecord
+        sourceKeysDesired  = determineDesiredSourceKeys sourceKeys fields
         -- fill in the target row with dummy values for desired fields that might not be present yet
-        targetComplete    = HM.union targetRowRecord (HM.fromList $ map (, BSC.empty) sourceKeysDesired)
-        newRowRecord      = HM.mapWithKey fillFromSource targetComplete
-        parseResult       = Csv.runParser . parseJannoRowFromNamedRecord latestPoseidonVersion [] $ newRowRecord
+        targetComplete     = HM.union targetRowRecord (HM.fromList $ map (, BSC.empty) sourceKeysDesired)
+        newRowRecord       = HM.mapWithKey fillFromSource targetComplete
+        additionalColNames = V.fromList (sort (HM.keys newRowRecord \\ jannoHeader))
+        parseResult        = Csv.runParser . parseJannoRowFromNamedRecord latestPoseidonVersion [] additionalColNames $ newRowRecord
     logInfo $ "matched target " ++ BSC.unpack (targetComplete  HM.! BSC.pack tKey) ++
               " with source "   ++ BSC.unpack (sourceRowRecord HM.! BSC.pack sKey)
     case parseResult of

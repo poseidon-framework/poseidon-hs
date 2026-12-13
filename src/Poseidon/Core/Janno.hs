@@ -1,3 +1,4 @@
+{-# LANGUAGE DeriveAnyClass      #-}
 {-# LANGUAGE DeriveGeneric       #-}
 {-# LANGUAGE FlexibleInstances   #-}
 {-# LANGUAGE OverloadedStrings   #-}
@@ -14,6 +15,7 @@ module Poseidon.Core.Janno (
     readJannoFile,
     createMinimalJanno,
     createMinimalSample,
+    jannoHeader,
     jannoHeaderString,
     mainJannoColumns,
     JannoRows (..),
@@ -27,7 +29,8 @@ import           Poseidon.Core.ColumnTypesUtils
 import           Poseidon.Core.PoseidonVersion
 import           Poseidon.Core.Utils
 
-import           Control.Exception                    (throwIO)
+import           Control.DeepSeq                      (NFData, force)
+import           Control.Exception                    (evaluate, throwIO)
 import           Control.Monad                        (unless, when)
 import qualified Control.Monad                        as OP
 import qualified Control.Monad.Except                 as E
@@ -37,6 +40,7 @@ import           Data.Bifunctor                       (second)
 import qualified Data.ByteString                      as B
 import qualified Data.ByteString.Char8                as Bchs
 import qualified Data.ByteString.Lazy.Char8           as Bch
+import           Data.Containers.ListUtils            (nubOrd)
 import qualified Data.Csv                             as Csv
 import           Data.Either                          (lefts, rights)
 import qualified Data.HashMap.Strict                  as HM
@@ -63,12 +67,12 @@ instance Semigroup JannoRows where
         combineTwoJannos :: [JannoRow] -> [JannoRow] -> [JannoRow]
         combineTwoJannos janno1 janno2 =
             let simpleJannoSum = janno1 ++ janno2
-                toAddColNames = HM.keys (HM.unions (map (getCsvNR . jAdditionalColumns) simpleJannoSum))
-                toAddEmptyCols = HM.fromList (map (\k -> (k, "n/a")) toAddColNames)
-            in map (addEmptyAddColsToJannoRow toAddEmptyCols) simpleJannoSum
-        addEmptyAddColsToJannoRow :: Csv.NamedRecord -> JannoRow -> JannoRow
-        addEmptyAddColsToJannoRow toAdd x =
-            x { jAdditionalColumns = CsvNamedRecord $ fillAddCols toAdd (getCsvNR $ jAdditionalColumns x) }
+                mergedAdditionalColNames = V.fromList (sort (HM.keys (HM.unions (map (getCsvNR . jAdditionalColumns) simpleJannoSum))))
+                toAddEmptyCols = HM.fromList (map (\k -> (k, "n/a")) (V.toList mergedAdditionalColNames))
+            in map (addEmptyAddColsToJannoRow mergedAdditionalColNames toAddEmptyCols) simpleJannoSum
+        addEmptyAddColsToJannoRow :: V.Vector Bchs.ByteString -> Csv.NamedRecord -> JannoRow -> JannoRow
+        addEmptyAddColsToJannoRow mergedAdditionalColNames toAdd x =
+            x { jAdditionalColumns = compactWithSchema mergedAdditionalColNames (fillAddCols toAdd (getCsvNR $ jAdditionalColumns x)) }
         fillAddCols :: Csv.NamedRecord -> Csv.NamedRecord -> Csv.NamedRecord
         fillAddCols toAdd cur = HM.union cur (toAdd `HM.difference` cur)
 
@@ -134,7 +138,7 @@ data JannoRow = JannoRow
     , jKeywords                   :: Maybe (ListColumn JannoKeyword)
     , jAdditionalColumns          :: CsvNamedRecord
     }
-    deriving (Show, Eq, Generic)
+    deriving (Show, Eq, Generic, NFData)
 
 -- deriving with TemplateHaskell necessary for the generics magic in the Survey module
 deriveGeneric ''JannoRow
@@ -186,8 +190,8 @@ jannoRefHashMap = HM.fromList $ map (\x -> (x, ())) jannoHeader
 
 -- instance Csv.FromNamedRecord JannoRow where
 --     parseNamedRecord m = JannoRow
-parseJannoRowFromNamedRecord :: PoseidonVersion -> [Bchs.ByteString] -> Csv.NamedRecord -> Csv.Parser JannoRow
-parseJannoRowFromNamedRecord pv mandatory m = do
+parseJannoRowFromNamedRecord :: PoseidonVersion -> [Bchs.ByteString] -> V.Vector Bchs.ByteString -> Csv.NamedRecord -> Csv.Parser JannoRow
+parseJannoRowFromNamedRecord pv mandatory additionalColNames m = do
     mapM_ (checkMandatory m) mandatory
     JannoRow
         <$> filterLookup         pv m "Poseidon_ID"
@@ -244,7 +248,7 @@ parseJannoRowFromNamedRecord pv mandatory m = do
         <*> filterLookupOptional pv m "Keywords"
         -- beyond that read everything that is not in the set of defined variables
         -- as a separate hashmap
-        <*> pure (CsvNamedRecord (m `HM.difference` jannoRefHashMap))
+        <*> pure (compactWithSchema additionalColNames (m `HM.difference` jannoRefHashMap))
 
 instance Csv.ToNamedRecord JannoRow where
     toNamedRecord j = explicitNA $ Csv.namedRecord [
@@ -312,9 +316,9 @@ createMinimalJanno xs = JannoRows $ map createMinimalSample xs
 createMinimalSample :: EigenstratIndEntry -> JannoRow
 createMinimalSample (EigenstratIndEntry id_ sex pop) =
     JannoRow {
-          jPoseidonID                   = PoseidonID id_
+          jPoseidonID                   = mkPoseidonID id_
         , jGeneticSex                   = GeneticSex sex
-        , jGroupName                    = ListColumn [GroupName pop]
+        , jGroupName                    = ListColumn [mkGroupName pop]
         , jIndividualID                 = Nothing
         , jSpecies                      = Nothing
         , jAlternativeIDs               = Nothing
@@ -365,7 +369,7 @@ createMinimalSample (EigenstratIndEntry id_ sex pop) =
         , jComments                     = Nothing
         , jKeywords                     = Nothing
         -- additional, non-specified columns
-        , jAdditionalColumns            = CsvNamedRecord $ HM.fromList [
+        , jAdditionalColumns            = mkCsvNamedRecord $ HM.fromList [
               ("Relation_Note","n/a")
             , ("Date_Note","n/a")
             , ("Chromosomal_Anomalies_Note","n/a")
@@ -431,13 +435,17 @@ readJannoFile pv mandatoryCols jannoPath = do
     -- create header + individual line combination
         headerOnlyPotentiallyWithQuotes = snd $ head jannoFileRowsWithNumberFiltered
         -- removing the quotes like this might cause issues in edge cases
-        headerOnly = Bch.filter (/= '"') headerOnlyPotentiallyWithQuotes
+        -- removing '\r' as well keeps the column names consistent with cassava's
+        -- parsed keys for files with Windows (CRLF) line endings
+        headerOnly = Bch.filter (\c -> c /= '"' && c /= '\r') headerOnlyPotentiallyWithQuotes
         rowsOnly = tail jannoFileRowsWithNumberFiltered
         jannoFileRowsWithHeader = map (second (\x -> headerOnly <> "\n" <> x)) rowsOnly
     -- report missing or additional columns
     let jannoColNames = map Bch.toStrict (Bch.split '\t' headerOnly)
         missing_columns = map Bchs.unpack $ jannoHeader \\ jannoColNames
         additional_columns = map Bchs.unpack $ jannoColNames \\ jannoHeader
+        -- shared list of additional columns, passed to every row
+        additionalColNames = V.fromList (sort (nub jannoColNames \\ jannoHeader))
     --unless (null missing_columns) $ do
     --    logDebug ("Missing standard columns: " ++ intercalate ", " missing_columns)
     unless (null additional_columns) $ do
@@ -451,7 +459,7 @@ readJannoFile pv mandatoryCols jannoPath = do
                       jannoPath ++
                       ": The Source_Tissue column was replaced by Source_Material in Poseidon v3.0.0.")
     -- load janno by rows
-    jannoRepresentation <- mapM (readJannoFileRow pv mandatoryCols jannoPath) jannoFileRowsWithHeader
+    jannoRepresentation <- mapM (readJannoFileRow pv mandatoryCols additionalColNames jannoPath) jannoFileRowsWithHeader
     -- error case management
     if not (null (lefts jannoRepresentation))
     then do
@@ -480,11 +488,12 @@ findSimilarNames reference = map (findSimilar reference)
 -- | A function to load one row of a janno file
 readJannoFileRow :: PoseidonVersion
                  -> [Bchs.ByteString]
+                 -> V.Vector Bchs.ByteString
                  -> FilePath
                  -> (Int, Bch.ByteString)
                  -> PoseidonIO (Either PoseidonException JannoRow)
-readJannoFileRow pv mandatoryCols jannoPath (lineNumber, row) = do
-    let decoded = Csv.decodeByNameWithP (parseJannoRowFromNamedRecord pv mandatoryCols) decodingOptions row
+readJannoFileRow pv mandatoryCols additionalColNames jannoPath (lineNumber, row) = do
+    let decoded = Csv.decodeByNameWithP (parseJannoRowFromNamedRecord pv mandatoryCols additionalColNames) decodingOptions row
         simplifiedDecoded = (\(_,rs) -> V.head rs) <$> decoded
     case simplifiedDecoded of
         Left e -> do
@@ -504,7 +513,10 @@ readJannoFileRow pv mandatoryCols jannoPath (lineNumber, row) = do
              -- return result
             case errOrJannoRow of
                 Left e  -> return $ Left $ PoseidonFileRowException jannoPath renderLocation e
-                Right r -> return $ Right r
+                Right r ->
+                    -- Fully evaluate the row. Otherwise its fields remain lazy thunks that
+                    -- each keep the whole per-row cassava NamedRecord alive.
+                    Right <$> liftIO (evaluate (force r))
             where
                 renderWarning :: String -> String
                 renderWarning e = "Cross-column anomaly in " ++ jannoPath ++ " " ++
@@ -521,7 +533,7 @@ checkJannoConsistency jannoPath xs
     | otherwise = Right xs
 
 checkIndividualUnique :: JannoRows -> Bool
-checkIndividualUnique (JannoRows rows) = length rows == length (nub $ map jPoseidonID rows)
+checkIndividualUnique (JannoRows rows) = length rows == length (nubOrd $ map jPoseidonID rows)
 
 -- Row-wise .janno consistency checks
 
@@ -628,6 +640,6 @@ checkArchaeologicalCultureConsistent x =
 jannoRows2EigenstratIndEntries :: JannoRows -> [EigenstratIndEntry]
 jannoRows2EigenstratIndEntries (JannoRows jannoRows) = do -- list monad
     jannoRow <- jannoRows -- looping over jannoRows
-    let GroupName gText = head . getListColumn . jGroupName $ jannoRow
-        PoseidonID id_ = jPoseidonID jannoRow
+    let gText = unGroupName . head . getListColumn . jGroupName $ jannoRow
+        id_ = unPoseidonID (jPoseidonID jannoRow)
     return $ EigenstratIndEntry id_ (sfSex (jGeneticSex jannoRow)) gText

@@ -31,7 +31,7 @@ testMakeJannoHeader = describe "Poseidon.Core.Janno: Column sorting (header prep
     it "should sort columns as expected" $ do
         let jannoRowEmpty = createMinimalSample (EigenstratIndEntry "a" Unknown "test")
             jannoRow = jannoRowEmpty {
-                jAdditionalColumns = CsvNamedRecord $ HM.fromList [
+                jAdditionalColumns = mkCsvNamedRecord $ HM.fromList [
                   ("Relation_Note","n/a")
                 , ("Date_Note","n/a")
                 , ("Source_Material_Note","n/a")
@@ -93,6 +93,7 @@ testPoseidonSampleFromJannoFile = describe "Poseidon.Core.Janno.readJannoFile" $
     let minimalJannoPath      = "test/testDat/testJannoFiles/minimal.janno"
     let normalJannoPath       = "test/testDat/testJannoFiles/normal.janno"
     let borkedJannoPath       = "test/testDat/testJannoFiles/borked.janno"
+    let crlfJannoPath         = "test/testDat/testJannoFiles/crlf_additional_last.janno"
     it "should read minimal janno files correctly" $ do
         (_, JannoRows janno) <- testLog $ readJannoFile latestPoseidonVersion [] minimalJannoPath
         length janno `shouldBe` 3
@@ -225,27 +226,34 @@ testPoseidonSampleFromJannoFile = describe "Poseidon.Core.Janno.readJannoFile" $
                                                            , Just (JannoDataPreparationPipelineURL "https://www.google.de")
                                                            , Just (JannoDataPreparationPipelineURL "http://huhu.org/23&test")
                                                            ]
-        map jAdditionalColumns janno            `shouldBe` [ CsvNamedRecord (HM.fromList
+        map jAdditionalColumns janno            `shouldBe` [ mkCsvNamedRecord (HM.fromList
                                                               [("AdditionalColumn2","test2")
                                                               ,("AdditionalColumn1","test1")
                                                               ,("Contamination_Note","")
                                                               ,("Date_Note","x x x")
                                                               ,("Relation_Note","yyy")
                                                               ,("Source_Tissue","xxx;yyy")])
-                                                           , CsvNamedRecord (HM.fromList
+                                                           , mkCsvNamedRecord (HM.fromList
                                                               [("AdditionalColumn2","test4")
                                                               ,("AdditionalColumn1","test3")
                                                               ,("Contamination_Note","xxx")
                                                               ,("Date_Note","yyy")
                                                               ,("Relation_Note","n/a")
                                                               ,("Source_Tissue","xxx")])
-                                                           , CsvNamedRecord (HM.fromList
+                                                           , mkCsvNamedRecord (HM.fromList
                                                               [("AdditionalColumn2","test6")
                                                               ,("AdditionalColumn1","test5")
                                                               ,("Contamination_Note","n/a")
                                                               ,("Date_Note","n/a")
                                                               ,("Relation_Note","xxx")
                                                               ,("Source_Tissue","xxx")])
+                                                           ]
+
+    it "should read additional columns correctly from janno files with CRLF line endings" $ do
+        (_, JannoRows janno) <- testLog $ readJannoFile latestPoseidonVersion [] crlfJannoPath
+        map jPoseidonID janno                   `shouldBe` [ "XXX011", "XXX012" ]
+        map jAdditionalColumns janno            `shouldBe` [ mkCsvNamedRecord (HM.fromList [("Extra_Column","foo")])
+                                                           , mkCsvNamedRecord (HM.fromList [("Extra_Column","bar")])
                                                            ]
 
     -- the following tests should be more precise and comprehensive; we should consider refactoring

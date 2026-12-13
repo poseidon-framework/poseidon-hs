@@ -164,7 +164,7 @@ testReadSeqSourceFile = describe "Poseidon.Core.SequencingSource.readSeqSourceFi
                                                         , SSFSubmittedFTPURI "ftp.sra.ebi.ac.uk/vol1/run/testdummy.bam"
                                                         ]
                                                     ]
-        map sAdditionalColumns s         `shouldBe` [CsvNamedRecord $ fromList [], CsvNamedRecord $ fromList [], CsvNamedRecord $ fromList []]
+        map sAdditionalColumns s         `shouldBe` [mkCsvNamedRecord $ fromList [], mkCsvNamedRecord $ fromList [], mkCsvNamedRecord $ fromList []]
 
     it "should fail to read ssf files with missing mandatory columns" $ do
         testLog (readSeqSourceFile latestPoseidonVersion ["Bohrmaschine"] normalFullSeqSourcePath) `shouldThrow` anyException

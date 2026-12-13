@@ -1,3 +1,4 @@
+{-# LANGUAGE DeriveAnyClass      #-}
 {-# LANGUAGE DeriveGeneric       #-}
 {-# LANGUAGE OverloadedStrings   #-}
 {-# LANGUAGE ScopedTypeVariables #-}
@@ -10,17 +11,23 @@
 
 module Poseidon.Core.ColumnTypesUtils where
 
+import           Control.DeepSeq               (NFData (..))
 import qualified Control.Monad.Except          as E
 import qualified Control.Monad.Writer          as W
 import           Data.ByteString               as S
 import qualified Data.ByteString.Char8         as Bchs
+import qualified Data.ByteString.Short         as SBS
 import           Data.Char                     (chr, ord)
 import qualified Data.Csv                      as Csv
 import qualified Data.HashMap.Strict           as HM
 import qualified Data.List                     as L
+import           Data.Maybe                    (fromMaybe)
 import qualified Data.Text                     as T
 import qualified Data.Text.Encoding            as T
 import           Data.Typeable                 (Typeable)
+import qualified Data.Vector                   as V
+import qualified Data.Vector.Unboxed           as VU
+import           Data.Word                     (Word32)
 import           Generics.SOP                  (All, Generic (Code, from),
                                                 HCollapse (hcollapse), I (..),
                                                 K (K), Proxy (..), hcmap, unSOP,
@@ -114,11 +121,39 @@ allEqual :: Eq a => [a] -> Bool
 allEqual [] = True
 allEqual x  = Prelude.length (L.nub x) == 1
 
--- | A datatype to collect additional, unpecified .csv/.tsv file columns (a hashmap in cassava/Data.Csv)
-newtype CsvNamedRecord = CsvNamedRecord Csv.NamedRecord deriving (Show, Eq, G.Generic)
+-- | A datatype to collect additional, unpecified .csv/.tsv file columns.
+-- To keep per-row memory low, the column namesare stored once and
+-- shared by all rows of a file. Each row stores its cell values aligned to
+-- the column name list, concatenated into one compact (unpinned) byte array, plus the
+-- end offset of each cell. Storing many small 'Bchs.ByteString's instead
+-- would cost a constructor per cell, and as slices they would keep the whole
+-- per-row parse buffer (including a copy of the header) alive.
+data CsvNamedRecord = CsvNamedRecord
+    { cnrSchema :: !(V.Vector Bchs.ByteString) -- ^ sorted, unique; shared across rows of one file
+    , cnrBlob   :: !SBS.ShortByteString        -- ^ all cell values, concatenated in cnrSchema order
+    , cnrEnds   :: !(VU.Vector Word32)         -- ^ end offset of each cell in 'cnrBlob'
+    } deriving (Show, Eq, G.Generic, NFData)
 
+csvNRValues :: CsvNamedRecord -> [Bchs.ByteString]
+csvNRValues (CsvNamedRecord _ blob ends) =
+    let b = SBS.fromShort blob
+        es = L.map fromIntegral (VU.toList ends)
+    in  Prelude.zipWith (\start end -> Bchs.take (end - start) (Bchs.drop start b)) (0 : es) es
+
+-- materializes the original cassava 'Csv.NamedRecord' HashMap on demand (e.g. when writing)
 getCsvNR :: CsvNamedRecord -> Csv.NamedRecord
-getCsvNR (CsvNamedRecord x) = x
+getCsvNR x = HM.fromList $ Prelude.zip (V.toList (cnrSchema x)) (csvNRValues x)
+
+compactWithSchema :: V.Vector Bchs.ByteString -> Csv.NamedRecord -> CsvNamedRecord
+compactWithSchema schema m =
+    let vals = L.map (\n -> fromMaybe Bchs.empty (HM.lookup n m)) (V.toList schema)
+    in  CsvNamedRecord schema
+            (SBS.toShort (Bchs.concat vals))
+            (VU.fromList (L.map fromIntegral (L.drop 1 (L.scanl (+) 0 (L.map Bchs.length vals)))))
+
+mkCsvNamedRecord :: Csv.NamedRecord -> CsvNamedRecord
+mkCsvNamedRecord m = compactWithSchema (V.fromList (L.sort (HM.keys m))) m
+
 
 -- helper functions for .csv/.tsv reading
 checkMandatory :: Csv.NamedRecord -> Bchs.ByteString -> Csv.Parser ()
@@ -149,7 +184,7 @@ explicitNA = HM.map (\x -> if Bchs.null x then "n/a" else x)
 
 -- | A general datatype for janno list columns
 newtype ListColumn a = ListColumn {getListColumn :: [a]}
-    deriving (Eq, Ord, G.Generic, Show)
+    deriving (Eq, Ord, G.Generic, Show, NFData)
 
 getMaybeListColumn :: Maybe (ListColumn a) -> [a]
 getMaybeListColumn Nothing  = []
