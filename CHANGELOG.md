@@ -1,9 +1,9 @@
 - V 2.3.3.0:
-    - Forced the evaluation of all .janno and .ssf record fields directly after parsing a row, so that the per-row cassava `NamedRecord` machinery can be released by the garbage collector immediately after reading. This reduces the amount of memory retained when many rows are kept alive, in particular in the poseidon server.
-    - Replaced the data type that stores additional, unspecified .janno and .ssf columns to reduce the amount of memory retained after reading. The column names are now stored only once per file and shared by all rows, and each row keeps just its cell values aligned to that shared schema.
-    - Stored the cell values of these additional columns as one compact, unpinned byte array per row, and the Poseidon_ID and Group_Name values as unpinned `ShortByteString`s. Many small pinned `ByteString`s kept large blocks of otherwise dead memory (in particular the per-row parse buffers) alive. Together these changes reduced the memory retained after reading the AADR v66 .janno file (27,594 rows) from 157 MB to 58 MB.
-    - Replaced quadratic list operations (`nub`, `\\`, repeated `elem` scans) in the uniqueness and cross-file consistency checks run when reading .janno, .ssf and .bib files with `Set`/`Map`-based lookups. This reduced the time for reading the AADR v66 .janno file from about 18 to 1.4 seconds.
-    - `\r` characters are removed from .janno and .ssf header lines upon reading, so that additional columns are read correctly from files with Windows (CRLF) line endings.
+    - Memory and performance improvements when handling .janno and .ssf files:
+        - Forced the evaluation of all .janno and .ssf record fields directly after parsing a row, so that cassava's`NamedRecord` machinery can be released by the garbage collector immediately after reading.
+        - Replaced the data type that stores additional, unspecified .janno and .ssf columns. The cell values are now stored as one compact, unpinned byte array per row.
+        - `Poseidon_ID` and `Group_Name` are now stored as unpinned `ShortByteString`s. Many small pinned `ByteString`s kept large blocks of otherwise dead memory alive.
+        - Replaced quadratic list operations (`nub`, `\\`, repeated `elem` scans) in the uniqueness and cross-file consistency checks.
 - V 2.3.2.0:
     - Made the README and CHANGELOG files of a package visible on the explorer page of the html API. The package reading process now also checks these files for valid UTF-8 encoding and warns about broken files.
     - Compiled simple-datatables into trident, so that the data tables of the explorer do not have to be downloaded from a CDN any more. The necessary license information was added.
