@@ -444,7 +444,7 @@ readJannoFile pv mandatoryCols jannoPath = do
     let jannoColNames = map Bch.toStrict (Bch.split '\t' headerOnly)
         missing_columns = map Bchs.unpack $ jannoHeader \\ jannoColNames
         additional_columns = map Bchs.unpack $ jannoColNames \\ jannoHeader
-        -- shared schema of additional columns, passed to every row
+        -- shared list of additional columns, passed to every row
         additionalColNames = V.fromList (sort (nub jannoColNames \\ jannoHeader))
     --unless (null missing_columns) $ do
     --    logDebug ("Missing standard columns: " ++ intercalate ", " missing_columns)
@@ -515,9 +515,7 @@ readJannoFileRow pv mandatoryCols additionalColNames jannoPath (lineNumber, row)
                 Left e  -> return $ Left $ PoseidonFileRowException jannoPath renderLocation e
                 Right r ->
                     -- Fully evaluate the row. Otherwise its fields remain lazy thunks that
-                    -- each keep the whole per-row cassava NamedRecord (header keys, raw cells,
-                    -- hash map nodes) alive, which dominates memory when many rows are kept
-                    -- (e.g. in the poseidon server).
+                    -- each keep the whole per-row cassava NamedRecord alive.
                     Right <$> liftIO (evaluate (force r))
             where
                 renderWarning :: String -> String

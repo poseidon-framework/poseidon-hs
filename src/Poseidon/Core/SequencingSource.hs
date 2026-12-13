@@ -227,7 +227,7 @@ readSeqSourceFile pv mandatoryCols seqSourcePath = do
         headerOnly = Bch.filter (\c -> c /= '"' && c /= '\r') headerOnlyPotentiallyWithQuotes
         rowsOnly = tail seqSourceFileRowsWithNumberFiltered
         seqSourceFileRowsWithHeader = map (second (\x -> headerOnly <> "\n" <> x)) rowsOnly
-        -- shared schema of additional columns, passed to every row
+        -- shared list of additional columns, passed to every row
         seqSourceColNames = map Bch.toStrict (Bch.split '\t' headerOnly)
         additionalColNames = V.fromList (sort (nub seqSourceColNames \\ seqSourceHeader))
     -- read seqSourceFile by rows
@@ -272,9 +272,7 @@ readSeqSourceFileRow pv mandatoryCols additionalColNames seqSourcePath (lineNumb
                 Left e  -> return $ Left $ PoseidonFileRowException seqSourcePath renderLocation e
                 Right r ->
                     -- Fully evaluate the row. Otherwise its fields remain lazy thunks that
-                    -- each keep the whole per-row cassava NamedRecord (header keys, raw cells,
-                    -- hash map nodes) alive, which dominates memory when many rows are kept
-                    -- (e.g. in the poseidon server).
+                    -- each keep the whole per-row cassava NamedRecord alive.
                     Right <$> liftIO (evaluate (force r))
             where
                 renderWarning :: String -> String
